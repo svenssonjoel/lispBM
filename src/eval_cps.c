@@ -4477,7 +4477,7 @@ static void cont_read_next_token(eval_context_t *ctx) {
       WITH_GC(res, lbm_enc_float((float)f_val.value));
       break;
     case TOKTYPEF64:
-      res = lbm_enc_double(f_val.value);
+      WITH_GC(res,lbm_enc_double(f_val.value));
       break;
     default:
       READ_ERROR_CTX(lbm_channel_row(chan), lbm_channel_column(chan));
