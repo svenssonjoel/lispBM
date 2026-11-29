@@ -3159,7 +3159,6 @@ static void apply_map(lbm_value *args, lbm_uint nargs, eval_context_t *ctx) {
 
     appli_cell->car = f;
 
-
     lbm_value elt = cons_with_gc(ctx->r, ENC_SYM_NIL, appli);
     sptr[0] = t;     // reuse stack space
     sptr[1] = ctx->curr_env;
@@ -5751,9 +5750,28 @@ static void evaluation_step(void){
   if (lbm_is_cons(ctx->curr_exp)) {
     lbm_cons_t *cell = lbm_ref_cell(ctx->curr_exp);
     lbm_value h = cell->car;
-    if (lbm_is_symbol(h) && ((h & ENC_SPECIAL_FORMS_MASK) == ENC_SPECIAL_FORMS_BIT)) {
-      lbm_uint eval_index = lbm_dec_sym(h) & SPECIAL_FORMS_INDEX_MASK;
-      evaluators[eval_index](ctx);
+    // Shortcut for fundamental (and self-evaluating) operations.
+    if (lbm_is_symbol(h) && h < ENC_SYM(RUNTIME_SYMBOLS_START)) {
+      if ((h & ENC_SPECIAL_FORMS_MASK) == ENC_SPECIAL_FORMS_BIT) {
+        lbm_uint eval_index = lbm_dec_sym(h) & SPECIAL_FORMS_INDEX_MASK;
+        evaluators[eval_index](ctx);
+        return;
+      }
+      // Here we catch fundamental applications
+      if (lbm_is_cons(cell->cdr)) { // there is an arg list
+        lbm_cons_t *ac = lbm_ref_cell(cell->cdr);
+        lbm_value *reserved = stack_reserve(ctx, 5);
+        reserved[0] = h;
+        reserved[1] = ctx->curr_env;
+        reserved[2] = ac->cdr;      // the rest of the args
+        reserved[3] = lbm_enc_u(1);
+        reserved[4] = APPLICATION_ARGS;
+        ctx->curr_exp = ac->car;    // first arg to evaluate
+      } else {
+        lbm_value *s = stack_reserve(ctx, 1);
+        s[0] = h;
+        application(ctx, s, 0);
+      }
       return;
     }
     /*
