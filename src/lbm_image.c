@@ -860,9 +860,13 @@ static int size_acc(lbm_value v, bool shared, void *acc) {
   case LBM_TYPE_ARRAY: {
     lbm_int arr_size = lbm_heap_array_get_size(v);
     const uint8_t *d = lbm_heap_array_get_data_ro(v);
-    if (arr_size > 0 && d != NULL) {
-      sa->s += (int32_t)(1 + 4 + arr_size);
+    // Zero-length byte arrays are valid (data == NULL) and are
+    // encoded with length 0. Anything else without data is broken.
+    if (arr_size < 0 || (arr_size > 0 && d == NULL)) {
+      sa->ok = false;
+      return TRAV_FUN_SUBTREE_DONE;
     }
+    sa->s += (int32_t)(1 + 4 + arr_size);
   }break;
   }
   return TRAV_FUN_SUBTREE_CONTINUE;
@@ -978,9 +982,12 @@ static int flatten_node(lbm_value v, bool shared, void *arg) {
   case LBM_TYPE_ARRAY: {
     lbm_int s = lbm_heap_array_get_size(v);
     const uint8_t *d = lbm_heap_array_get_data_ro(v);
-    if (s > 0 && d != NULL) {
-      *acc = *acc && i_f_lbm_array((uint32_t)s, (uint8_t*)d);
+    if (s < 0 || (s > 0 && d == NULL)) {
+      *acc = false;
+      return TRAV_FUN_SUBTREE_DONE;
     }
+    // s == 0 writes tag + length 0 and never touches d.
+    *acc = *acc && i_f_lbm_array((uint32_t)s, (uint8_t*)d);
   }break;
   default:
     break;
