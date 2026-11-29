@@ -822,6 +822,9 @@ static int size_acc(lbm_value v, bool shared, void *acc) {
     sa->s += 4 + 1;
     break;
   case LBM_TYPE_CHANNEL:
+  case LBM_TYPE_CUSTOM:
+  case LBM_TYPE_DEFRAG_MEM:
+    // Cannot be stored in an image. Abort image construction.
     sa->ok = false;
     return TRAV_FUN_SUBTREE_DONE;
   case LBM_TYPE_BYTE:
@@ -937,6 +940,9 @@ static int flatten_node(lbm_value v, bool shared, void *arg) {
     }
   } break;
   case LBM_TYPE_CHANNEL:
+  case LBM_TYPE_CUSTOM:
+  case LBM_TYPE_DEFRAG_MEM:
+    // Rejected by size_acc already (kept here for symmetry)
     *acc = false;
     return TRAV_FUN_SUBTREE_DONE;
   case LBM_TYPE_BYTE:
