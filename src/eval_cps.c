@@ -5005,10 +5005,7 @@ static void cont_wrap_result(eval_context_t *ctx) {
 //
 // ctx->r  = function
 static void cont_application_start(eval_context_t *ctx) {
-  if (lbm_is_symbol(ctx->r)) {
-    stack_reserve(ctx,1)[0] = lbm_enc_u(0);
-    cont_application_args(ctx);
-  } else if (lbm_is_cons(ctx->r)) {
+  if (lbm_is_cons(ctx->r)) { // Check cons case first to give preferable treatment to closures.
     lbm_uint *sptr = get_stack_ptr(ctx, 2);
     lbm_value args = (lbm_value)sptr[1];
     switch (lbm_ref_cell(ctx->r)->car) { // Already checked that is_cons
@@ -5069,6 +5066,9 @@ static void cont_application_start(eval_context_t *ctx) {
     default:
       ERROR_CTX(ENC_SYM_EERROR);
     }
+  } else if (lbm_is_symbol(ctx->r)) {
+    stack_reserve(ctx,1)[0] = lbm_enc_u(0);
+    cont_application_args(ctx);
   } else {
     lbm_set_error_reason(lbm_error_str_not_applicable);
     ERROR_AT_CTX(ENC_SYM_EERROR, ctx->r);
