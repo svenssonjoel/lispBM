@@ -774,6 +774,7 @@ static bool bits_insert(uint8_t *data, lbm_uint d_size, lbm_uint pos, lbm_uint l
                          bool be, bool dbc, uint64_t number) {
   if (len == 0 || len > 64) return false;
   if (dbc && be) pos = dbc_bit_pos(pos);
+  if ((pos + len + 7) / 8 > d_size) return false;
   if (be) number <<= (64 - len);
 
   lbm_uint bitcnt = 0, remaining = len;
@@ -790,8 +791,8 @@ static bool bits_insert(uint8_t *data, lbm_uint d_size, lbm_uint pos, lbm_uint l
       mask = (uint8_t)(~(0xFFu << (8 - bits - shift)) | (0xFFu << (8 - shift)));
       number <<= bits;
     } else {
-      bval = (uint8_t)(number << shift);
       mask = (uint8_t)(~(0xFFu >> (8 - bits - shift)) | (0xFFu >> (8 - shift)));
+      bval = (uint8_t)((number << shift) & (uint8_t)~mask);
       number >>= bits;
     }
     data[bytepos] = (uint8_t)((data[bytepos] & mask) | bval);
@@ -816,8 +817,8 @@ static bool bits_extract(const uint8_t *data, lbm_uint d_size, lbm_uint pos, lbm
     if (bits > remaining) bits = remaining;
 
     if (be) {
-      uint8_t bval = (uint8_t)(data[bytepos] & (0xFFu >> shift));
-      res = (res + bval) << (bits + shift);
+      uint8_t bval = (uint8_t)((data[bytepos] >> (8 - bits - shift)) & (0xFFu >> (8 - bits)));
+      res = (res << bits) | bval;
     } else {
       uint8_t mask = (uint8_t)~(0xFFu << bits);
       uint8_t bval = (uint8_t)((data[bytepos] >> shift) & mask);
@@ -826,7 +827,6 @@ static bool bits_extract(const uint8_t *data, lbm_uint d_size, lbm_uint pos, lbm
     bitcnt += bits;
     remaining -= bits;
   }
-  if (be) res >>= 8;
   *out = res;
   return true;
 }
