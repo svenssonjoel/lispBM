@@ -5768,6 +5768,9 @@ static void evaluation_step(void){
         reserved[4] = APPLICATION_ARGS;
         ctx->curr_exp = ac->car;    // first arg to evaluate
       } else {
+        // Drop the previous result: it would otherwise stay a GC root
+        // (ctx->r) while a zero-argument operation such as (gc) runs.
+        ctx->r = h;
         lbm_value *s = stack_reserve(ctx, 1);
         s[0] = h;
         application(ctx, s, 0);
