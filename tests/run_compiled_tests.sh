@@ -7,8 +7,11 @@
 # runs the original. Function definitions that lbmc cannot compile stay
 # interpreted, so every test is still a complete program.
 #
-# Usage: ./run_compiled_tests.sh [--split] [--all] [--keep] [logfile]
+# Usage: ./run_compiled_tests.sh [--split | --const] [--all] [--keep] [logfile]
 #   --split   use split output (.lisp + .lbc, code loaded with import)
+#   --const   place compiled functions in the constant heap
+#             (@const-start/@const-end), as offline compiled code
+#             stored in flash on a device
 #   --all     also run tests where no function was compiled
 #             (by default these are only counted, they are identical to
 #             the interpreted run)
@@ -17,18 +20,24 @@
 #             (default: log_compiled_..._<date>.log)
 
 split=false
+const=false
 run_all=false
 keep=false
 logfile=""
 for arg in "$@"; do
     case $arg in
         --split) split=true ;;
+        --const) const=true ;;
         --all)   run_all=true ;;
         --keep)  keep=true ;;
         --*) echo "unknown option: $arg"; exit 2 ;;
         *) logfile=$arg ;;
     esac
 done
+if $split && $const; then
+    echo "--split and --const cannot be combined (imported .lbc code lives in RAM)"
+    exit 2
+fi
 
 success_count=0
 expected_fail_count=0
@@ -73,6 +82,8 @@ if [ -z "$logfile" ]; then
 fi
 if $split; then
     echo "Compiled tests, split output (.lisp + .lbc)" | tee $logfile
+elif $const; then
+    echo "Compiled tests, inline bytecode in the constant heap" | tee $logfile
 else
     echo "Compiled tests, inline bytecode" | tee $logfile
 fi
@@ -96,6 +107,10 @@ do
         lbmc_error_count=$((lbmc_error_count+1))
         echo "lbmc error (not run): $fn: $(head -1 $outdir/$base.lbmc.txt)" | tee -a $logfile
         continue
+    fi
+    if $const; then
+        # Each compiled definition is one line: wrap it in const mode.
+        sed -i '/^(define [^ ]* (bytecode \[/{s/^/@const-start\n/;s/$/\n@const-end/}' $compiled
     fi
     if $split; then
         n=$(grep -c "(list 'bytecode\|(bytecode \[" $compiled)
@@ -180,7 +195,7 @@ else
 fi
 
 # Collect the coverage data, one file per mode (see collect_coverage.sh)
-if $split; then cov_mode=split; else cov_mode=inline; fi
+if $split; then cov_mode=split; elif $const; then cov_mode=const; else cov_mode=inline; fi
 cd ../repl
 rm -f compiled_tests_${cov_mode}_cov.json
 gcovr --filter ../src --gcov-ignore-parse-errors=negative_hits.warn --json compiled_tests_${cov_mode}_cov.json

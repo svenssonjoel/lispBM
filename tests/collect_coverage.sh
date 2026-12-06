@@ -11,6 +11,7 @@ cov_files=("tests_cov_32.json"
            "../repl/sdl_tests_cov.json"
            "../repl/compiled_tests_inline_cov.json"
            "../repl/compiled_tests_split_cov.json"
+           "../repl/compiled_tests_const_cov.json"
            "../repl/compiled_image_tests_inline_cov.json"
            "../repl/compiled_image_tests_split_cov.json"
            "../repl/compiled_image_tests_const_cov.json")

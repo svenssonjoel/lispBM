@@ -20,8 +20,15 @@
 ; replaced array, so the call is an error instead.
 (define r4 (trap (victim 1)))
 
-(if (and (eq (car caller) 'bytecode) (eq r1 4) (eq r2 202)
-         (eq r3 '(exit-error eval_error))
-         (or (eq r4 '(exit-ok nil)) (eq r4 '(exit-error eval_error))))
+; If the compiled code is in the constant heap (flash), setcar cannot
+; change it: like for any constant data, setcar returns nil and leaves
+; the cell as it is, so victim keeps running its original code.
+(define mutation-ok
+  (if (constant? victim)
+      (and (eq r3 '(exit-ok 2)) (eq r4 '(exit-ok 2)))
+      (and (eq r3 '(exit-error eval_error))
+           (or (eq r4 '(exit-ok nil)) (eq r4 '(exit-error eval_error))))))
+
+(if (and (eq (car caller) 'bytecode) (eq r1 4) (eq r2 202) mutation-ok)
     (print "SUCCESS")
     (print "FAILURE"))

@@ -234,6 +234,20 @@ print_elapsed ../$reportdir/$release_readme
 ############################################################
 #
 
+echo "Running compiled repl tests (bytecode in constant heap)"
+
+failing_compiled_tests_const_log_file="failing_compiled_tests_const_log_${release}.txt"
+compiled_tests_const_log_file="compiled_tests_const_log_${release}.txt"
+./run_compiled_tests.sh --const ../$reportdir/$failing_compiled_tests_const_log_file >> ../$reportdir/$compiled_tests_const_log_file 2> /dev/null
+echo "" >> ../$reportdir/$release_readme
+echo "## COMPILED REPL TESTS (BYTECODE IN CONSTANT HEAP)" >> ../$reportdir/$release_readme
+sed -n '/^Compiled functions:/,$p' ../$reportdir/$compiled_tests_const_log_file >> ../$reportdir/$release_readme
+
+print_elapsed ../$reportdir/$release_readme
+
+############################################################
+#
+
 echo "Running compiled image tests (inline bytecode)"
 
 failing_compiled_image_tests_log_file="failing_compiled_image_tests_log_${release}.txt"
