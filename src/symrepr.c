@@ -48,6 +48,9 @@ special_sym const special_symbols[] =  {
   {"cond"       , SYM_COND},
   {"lambda"     , SYM_LAMBDA},
   {"closure"    , SYM_CLOSURE},
+#ifdef LBM_USE_BYTECODE
+  {"bytecode"   , SYM_BYTECODE},
+#endif
   {"let"        , SYM_LET},
   {"define"     , SYM_DEFINE},
   {"progn"      , SYM_PROGN},
