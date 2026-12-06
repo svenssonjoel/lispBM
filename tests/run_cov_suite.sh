@@ -12,4 +12,14 @@
 
 ./run_sdl_tests.sh
 
+./run_compiled_tests.sh
+
+./run_compiled_tests.sh --split
+
+./run_compiled_image_tests.sh
+
+./run_compiled_image_tests.sh --split
+
+./run_compiled_image_tests.sh --const
+
 ./collect_coverage.sh

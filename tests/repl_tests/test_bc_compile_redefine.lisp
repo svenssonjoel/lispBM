@@ -14,9 +14,14 @@
 (defun victim (x) { (setcar (cdr victim) [1 0 0 0 0 0 2 0 1 55]) (gc) (+ x 1) })
 (define victim (bc-compile victim))
 (define r3 (trap (victim 1)))
-(define r4 (victim 1))   ; the replaced code: PUSH_NIL RETURN (code length 2)
+; The replaced code: PUSH_NIL RETURN (code length 2) when the code is
+; inline. With split output (lbmc -o/-i) the function is an offset into
+; a shared code array, and the offset is now past the end of the
+; replaced array, so the call is an error instead.
+(define r4 (trap (victim 1)))
 
 (if (and (eq (car caller) 'bytecode) (eq r1 4) (eq r2 202)
-         (eq r3 '(exit-error eval_error)) (eq r4 nil))
+         (eq r3 '(exit-error eval_error))
+         (or (eq r4 '(exit-ok nil)) (eq r4 '(exit-error eval_error))))
     (print "SUCCESS")
     (print "FAILURE"))

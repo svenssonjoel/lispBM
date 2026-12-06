@@ -7,22 +7,26 @@
 # runs the original. Function definitions that lbmc cannot compile stay
 # interpreted, so every test is still a complete program.
 #
-# Usage: ./run_compiled_tests.sh [--split] [--all] [--keep]
+# Usage: ./run_compiled_tests.sh [--split] [--all] [--keep] [logfile]
 #   --split   use split output (.lisp + .lbc, code loaded with import)
 #   --all     also run tests where no function was compiled
 #             (by default these are only counted, they are identical to
 #             the interpreted run)
 #   --keep    keep the compiled test programs and print where they are
+#   logfile   where to write failures and the summary
+#             (default: log_compiled_..._<date>.log)
 
 split=false
 run_all=false
 keep=false
+logfile=""
 for arg in "$@"; do
     case $arg in
         --split) split=true ;;
         --all)   run_all=true ;;
         --keep)  keep=true ;;
-        *) echo "unknown option: $arg"; exit 2 ;;
+        --*) echo "unknown option: $arg"; exit 2 ;;
+        *) logfile=$arg ;;
     esac
 done
 
@@ -46,9 +50,16 @@ else
 fi
 
 # The REPL is built with LBM_USE_BYTECODE (always on, on the bytecode
-# branch) and the on-device compiler, which the bc-compile tests use.
+# branch), the on-device compiler, which the bc-compile tests use, and
+# coverage, so the release report includes the bytecode evaluator.
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    MAKE_FEATURES="coverage 64 compiler"
+else
+    MAKE_FEATURES="coverage compiler"
+fi
 cd ../repl
-make FEATURES="compiler" || exit 1
+make clean
+make FEATURES="$MAKE_FEATURES" || exit 1
 cd ../utils/lbmc
 make || exit 1
 cd ../../tests
@@ -57,7 +68,9 @@ LBMC=../utils/lbmc/lbmc
 outdir=$(mktemp -d)
 
 date=$(date +"%Y-%m-%d_%H-%M")
-logfile="log_compiled_tests_${date}.log"
+if [ -z "$logfile" ]; then
+    logfile="log_compiled_tests_${date}.log"
+fi
 if $split; then
     echo "Compiled tests, split output (.lisp + .lbc)" | tee $logfile
 else
@@ -165,5 +178,12 @@ if $keep; then
 else
     rm -rf $outdir
 fi
+
+# Collect the coverage data, one file per mode (see collect_coverage.sh)
+if $split; then cov_mode=split; else cov_mode=inline; fi
+cd ../repl
+rm -f compiled_tests_${cov_mode}_cov.json
+gcovr --filter ../src --gcov-ignore-parse-errors=negative_hits.warn --json compiled_tests_${cov_mode}_cov.json
+cd ../tests
 
 [ $unexpected_fail_count -eq 0 ]

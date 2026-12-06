@@ -5932,8 +5932,14 @@ static void apply_apply(lbm_value *args, lbm_uint nargs, eval_context_t *ctx) {
         EXTRACT(closure, cl1); // CLO_BODY
         EXTRACT_NO_ADVANCE(closure, cl2); // CLO_ENV
 
-        // Only placed here to protect from GC. Will be overriden later.
-        // ctx->r = arg_list; // Should already be placed there.
+        // Protect fun and arg_list from GC while the bindings are
+        // allocated: both were dropped from the stack above, and
+        // allocate_binding only protects the current argument, not
+        // the ones after it. ctx->r cannot be assumed to hold
+        // arg_list: it does not when apply is reached from the
+        // bytecode VM (lbm_eval_apply_stacked). Both are
+        // overwritten later.
+        ctx->r = arg_list;
         ctx->curr_exp = fun;
 
         lbm_value env = cl2;
