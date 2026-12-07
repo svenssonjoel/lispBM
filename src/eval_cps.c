@@ -5214,6 +5214,11 @@ static void cont_move_val_to_flash_dispatch(eval_context_t *ctx) {
                          false,
                          (char *)flash_addr,
                          arr->size);
+        // An empty array has no data to read a first element from.
+        if (size == 0) {
+          ctx->r = flash_cell;
+          break;
+        }
         // Move array contents to flash recursively
         lbm_value *rptr = stack_reserve(ctx, 5);
         rptr[0] = flash_cell;
