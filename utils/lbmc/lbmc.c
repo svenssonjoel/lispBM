@@ -473,7 +473,8 @@ static bool try_inline(comp_t *c, const char *name, size_t len,
    do not have one, so their behaviour would differ. */
 static bool env_dependent(const char *name, size_t len) {
   return name_eq(name, len, "eval") || name_eq(name, len, "eval-program") ||
-         name_eq(name, len, "setvar") || name_eq(name, len, "rest-args");
+         name_eq(name, len, "setvar") || name_eq(name, len, "set") ||
+         name_eq(name, len, "rest-args");
 }
 
 /* Macros that the compiler does not handle inside a function body. */
@@ -644,22 +645,40 @@ static void comp_let(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
   c->nscope = mark;
 }
 
-static void comp_setq(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
-  if (k != 3 || kind_of(c, e[1]) != LBMC_NODE_SYMBOL) fail(c, LBMC_SYNTAX, e[0]);
+static void comp_assign(comp_t *c, lbmc_node op, lbmc_node var, lbmc_node val, bool tail) {
+  if (kind_of(c, var) != LBMC_NODE_SYMBOL) fail(c, LBMC_SYNTAX, op);
   size_t len;
-  const char *name = sym_name(c, e[1], &len);
+  const char *name = sym_name(c, var, &len);
   binding_t *b = lookup(c, name, len);
-  if (b && b->kind != BIND_LOCAL) fail(c, LBMC_HYGIENE, e[1]);
-  if (!b && builtin(name, len)) fail(c, LBMC_SYNTAX, e[1]);
-  comp(c, e[2], false);
+  if (b && b->kind != BIND_LOCAL) fail(c, LBMC_HYGIENE, var);
+  if (!b && builtin(name, len)) fail(c, LBMC_SYNTAX, var);
+  comp(c, val, false);
   if (b) {
     emit0(c, LBM_BC_DUP);
     adjust(c, 1);
     emit_slot_op(c, LBM_BC_SET_LOCAL, b->slot);
   } else {
-    emit1(c, LBM_BC_SETQ_GLOBAL, const_sym(c, name, len, e[1]));
+    emit1(c, LBM_BC_SETQ_GLOBAL, const_sym(c, name, len, var));
   }
   finish(c, tail);
+}
+
+static void comp_setq(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
+  if (k != 3) fail(c, LBMC_SYNTAX, e[0]);
+  comp_assign(c, e[0], e[1], e[2], tail);
+}
+
+/* (set 'x v) is (setq x v). Without this it goes to the evaluator,
+   which looks x up in an environment that has no compiled locals. */
+static bool try_set_quoted(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
+  if (k != 3 || kind_of(c, e[1]) != LBMC_NODE_LIST) return false;
+  lbmc_node *q;
+  if (list_elems(c, e[1], &q) != 2 || kind_of(c, q[0]) != LBMC_NODE_SYMBOL) return false;
+  size_t len;
+  const char *name = sym_name(c, q[0], &len);
+  if (!name_eq(name, len, "quote") || kind_of(c, q[1]) != LBMC_NODE_SYMBOL) return false;
+  comp_assign(c, e[0], q[1], e[2], tail);
+  return true;
 }
 
 static void comp_define(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
@@ -900,6 +919,7 @@ static void comp_list(comp_t *c, lbmc_node n, bool tail) {
       comp_named_call(c, LBM_BC_CALL_FUND, e[0], e, k, tail);
       return;
     case LBMC_BUILTIN_APPFUN:
+      if (name_eq(name, len, "set") && try_set_quoted(c, e, k, tail)) return;
       if (env_dependent(name, len)) fail(c, LBMC_ENV_DEPENDENT, n);
       comp_named_call(c, LBM_BC_CALL_APPFUN, e[0], e, k, tail);
       return;
