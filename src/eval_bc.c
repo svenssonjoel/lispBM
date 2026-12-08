@@ -108,10 +108,14 @@ typedef struct {
    always decodes afresh. */
 static lbm_uint bc_mut_epoch = 0;
 
-/* Last global call target, valid while the epoch is unchanged: within a
-   run of the VM, global bindings only change through instructions that
-   bump it. Cleared when the VM is entered. Kept out of bc_run's locals,
-   where it would take registers from the hot state. */
+/* Last global call target, valid while the epoch is unchanged. Within a
+   run of the VM, global bindings only change through SETQ_GLOBAL and
+   DEFINE_GLOBAL, which clear the cache if they rebind call_sym, and
+   through calls that bump the epoch. These two instructions do not
+   bump the epoch themselves: they cannot change any code, and a bump
+   would make the next self call decode the current chunk again.
+   Cleared when the VM is entered. Kept out of bc_run's locals, where
+   it would take registers from the hot state. */
 static lbm_value call_sym = ENC_SYM_NIL;
 static lbm_value call_fun = ENC_SYM_NIL;
 static lbm_uint  call_epoch = 0;
@@ -597,7 +601,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
         lbm_eval_error(ENC_SYM_NOT_FOUND, sym);
       }
       genv[ix] = new_env;
-      bc_mut_epoch ++;
+      if (sym == call_sym) call_sym = ENC_SYM_NIL;
     } NEXT;
     CASE(LBM_BC_DEFINE_GLOBAL) {
       lbm_uint ci = RD_U8();
@@ -619,7 +623,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
         if (lbm_is_symbol_merror(new_env)) lbm_eval_error(ENC_SYM_MERROR, sym);
       }
       genv[ix] = new_env;
-      bc_mut_epoch ++;
+      if (sym == call_sym) call_sym = ENC_SYM_NIL;
     } NEXT;
 
       /* Control flow */
