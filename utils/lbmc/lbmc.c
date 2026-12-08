@@ -668,8 +668,9 @@ static void comp_setq(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
   comp_assign(c, e[0], e[1], e[2], tail);
 }
 
-/* (set 'x v) is (setq x v). Without this it goes to the evaluator,
-   which looks x up in an environment that has no compiled locals. */
+/* (set 'x v) and its alias (setvar 'x v) are (setq x v). Without this
+   it goes to the evaluator, which looks x up in an environment that has
+   no compiled locals. */
 static bool try_set_quoted(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
   if (k != 3 || kind_of(c, e[1]) != LBMC_NODE_LIST) return false;
   lbmc_node *q;
@@ -909,7 +910,7 @@ static void comp_list(comp_t *c, lbmc_node n, bool tail) {
       if (name_eq(name, len, "progn"))  { comp_body(c, e + 1, k - 1, tail); return; }
       if (name_eq(name, len, "let"))    { comp_let(c, e, k, tail); return; }
       if (name_eq(name, len, "setq"))   { comp_setq(c, e, k, tail); return; }
-      if (name_eq(name, len, "define")) { comp_define(c, e, k, tail); return; }
+      if (name_eq(name, len, "define") || name_eq(name, len, "def")) { comp_define(c, e, k, tail); return; }
       if (name_eq(name, len, "loop"))   { comp_loop_form(c, e, k, tail); return; }
       if (name_eq(name, len, "lambda") || name_eq(name, len, "fn")) fail(c, LBMC_CLOSURE, n);
       if (name_eq(name, len, "var")) fail(c, LBMC_SYNTAX, n);  /* var outside progn */
@@ -919,7 +920,7 @@ static void comp_list(comp_t *c, lbmc_node n, bool tail) {
       comp_named_call(c, LBM_BC_CALL_FUND, e[0], e, k, tail);
       return;
     case LBMC_BUILTIN_APPFUN:
-      if (name_eq(name, len, "set") && try_set_quoted(c, e, k, tail)) return;
+      if ((name_eq(name, len, "set") || name_eq(name, len, "setvar")) && try_set_quoted(c, e, k, tail)) return;
       if (env_dependent(name, len)) fail(c, LBMC_ENV_DEPENDENT, n);
       comp_named_call(c, LBM_BC_CALL_APPFUN, e[0], e, k, tail);
       return;
