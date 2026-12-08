@@ -108,6 +108,14 @@ typedef struct {
    always decodes afresh. */
 static lbm_uint bc_mut_epoch = 0;
 
+/* Last global call target, valid while the epoch is unchanged: within a
+   run of the VM, global bindings only change through instructions that
+   bump it. Cleared when the VM is entered. Kept out of bc_run's locals,
+   where it would take registers from the hot state. */
+static lbm_value call_sym = ENC_SYM_NIL;
+static lbm_value call_fun = ENC_SYM_NIL;
+static lbm_uint  call_epoch = 0;
+
 static inline lbm_uint bc_epoch(void) {
   return bc_mut_epoch;
 }
@@ -289,7 +297,7 @@ static lbm_value bc_enc_f32(float f) {
 // Set up a new frame for chunk fun with argc arguments at K[base ..].
 // The arguments become locals 0..argc-1 in place.
 // Returns the new sp. Raises errors on arity mismatch or overflow.
-static lbm_uint push_frame(eval_context_t *ctx, lbm_value fun, const bc_chunk_t *c,
+static inline lbm_uint push_frame(eval_context_t *ctx, lbm_value fun, const bc_chunk_t *c,
                            lbm_uint base, lbm_uint argc,
                            lbm_value ret_pc, lbm_value caller_fp, lbm_value caller_hdr) {
   lbm_uint *K = ctx->K.data;
@@ -309,6 +317,17 @@ static lbm_uint push_frame(eval_context_t *ctx, lbm_value fun, const bc_chunk_t 
   K[hdr + HDR_CALLER_FP]  = caller_fp;
   K[hdr + HDR_CALLER_HDR] = caller_hdr;
   return hdr + FRAME_HDR_SIZE;
+}
+
+// Calls have few arguments: a loop is cheaper than calling memmove.
+// The empty asm keeps GCC from turning the loop back into memmove.
+static inline void move_down(lbm_value *dst, const lbm_value *src, lbm_uint n) {
+  for (lbm_uint i = 0; i < n; i ++) {
+    dst[i] = src[i];
+#ifdef __GNUC__
+    __asm__ volatile ("" ::: "memory");
+#endif
+  }
 }
 
 // Push an exit record and leave the VM. Returns the new sp.
@@ -419,6 +438,9 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
   const uint8_t *ip;                          // next instruction byte
   const uint8_t *cend;                        // end of the code
   lbm_uint  budget = LBM_BC_BURST;
+  // Bindings may have changed since the last run.
+  call_sym = ENC_SYM_NIL;
+  call_fun = ENC_SYM_NIL;
   bc_chunk_t c;
   c.self = ENC_SYM_NIL; // never a chunk: forces the first decode
   c.epoch = 0;
@@ -575,6 +597,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
         lbm_eval_error(ENC_SYM_NOT_FOUND, sym);
       }
       genv[ix] = new_env;
+      bc_mut_epoch ++;
     } NEXT;
     CASE(LBM_BC_DEFINE_GLOBAL) {
       lbm_uint ci = RD_U8();
@@ -596,6 +619,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
         if (lbm_is_symbol_merror(new_env)) lbm_eval_error(ENC_SYM_MERROR, sym);
       }
       genv[ix] = new_env;
+      bc_mut_epoch ++;
     } NEXT;
 
       /* Control flow */
@@ -690,8 +714,11 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
         argc = RD_U8();
         NEED_OPS(argc);
         base = sp - argc;
-        if (!lbm_is_symbol(sym)) MALFORMED();
-        if (lbm_dec_sym(sym) < RUNTIME_SYMBOLS_START) {
+        if (sym == call_sym && call_epoch == bc_epoch()) {
+          fun = call_fun;
+        } else if (!lbm_is_symbol(sym)) {
+          MALFORMED();
+        } else if (lbm_dec_sym(sym) < RUNTIME_SYMBOLS_START) {
           fun = sym; // built-in function symbol: apply generically
         } else if (!lbm_global_env_lookup(&fun, sym)) {
           // Miss: evaluate the symbol in the evaluator (dynamic
@@ -702,6 +729,10 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
           ctx->curr_env = ENC_SYM_NIL;
           ctx->app_cont = false;
           return;
+        } else {
+          call_sym = sym;
+          call_fun = fun;
+          call_epoch = bc_epoch();
         }
       } else {
         argc = RD_U8();
@@ -709,7 +740,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
         base = sp - argc;
         fun = base[-1];
         // Drop the function slot by moving the arguments down.
-        memmove(base - 1, base, argc * sizeof(lbm_uint));
+        move_down(base - 1, base, argc);
         base --;
         sp --;
       }
@@ -755,7 +786,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
       lbm_value ret_pc     = HDR(HDR_RET_PC);
       lbm_value caller_fp  = HDR(HDR_CALLER_FP);
       lbm_value caller_hdr = HDR(HDR_CALLER_HDR);
-      memmove(L, base, argc * sizeof(lbm_uint));
+      move_down(L, base, argc);
       sp = L + argc;
       lbm_uint f = FP_IX;
       if (callee_bc) {
@@ -872,15 +903,26 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
     CASE(LBM_BC_LE) CMP_FAST(<=, BC_CMP_LE, SYM_LEQ)
     CASE(LBM_BC_GE) CMP_FAST(>=, BC_CMP_GE, SYM_GEQ)
     CASE(LBM_BC_EQ) BINOP_FAST(BOOL(x == y), SYM_EQ)
-    CASE(LBM_BC_DIV)
-    CASE(LBM_BC_MOD) {
-      NEED_OPS(2);
-      SYNC();
-      lbm_value r = call_fundamental_ix(SYMBOL_IX(op == LBM_BC_DIV ? SYM_DIV : SYM_MOD),
-                                        sp - 2, 2);
-      sp -= 2;
-      *sp++ = r;
-    } NEXT;
+      /* Integer division: i28 fast path unless dividing by zero, which
+         the fundamental reports. */
+#define DIVMOD_FAST(OP, SYM)                                            \
+      {                                                                 \
+        NEED_OPS(2);                                                    \
+        lbm_value a = sp[-2];                                           \
+        lbm_value b = sp[-1];                                           \
+        lbm_value r;                                                    \
+        if (lbm_type_of(a) == LBM_TYPE_I && lbm_type_of(b) == LBM_TYPE_I && \
+            lbm_dec_i(b) != 0) {                                        \
+          r = lbm_enc_i(lbm_dec_i(a) OP lbm_dec_i(b));                  \
+        } else {                                                        \
+          SYNC();                                                       \
+          r = call_fundamental_ix(SYMBOL_IX(SYM), sp - 2, 2);           \
+        }                                                               \
+        sp -= 2;                                                        \
+        *sp++ = r;                                                      \
+      } NEXT;
+    CASE(LBM_BC_DIV) DIVMOD_FAST(/, SYM_DIV)
+    CASE(LBM_BC_MOD) DIVMOD_FAST(%, SYM_MOD)
     CASE(LBM_BC_NOT) {
       NEED_OPS(1);
       sp[-1] = BOOL(lbm_is_symbol_nil(sp[-1]));
@@ -1028,6 +1070,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
 #undef ENTER_FRAME
 #undef JUMP_TO
 #undef BINOP_FAST
+#undef DIVMOD_FAST
 #undef ARITH_FAST
 #undef CMP_FAST
 #undef BOOL
