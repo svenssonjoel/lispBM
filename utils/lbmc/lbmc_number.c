@@ -62,7 +62,9 @@ bool lbmc_parse_number(const char *s, size_t len, lbmc_number_t *out) {
   }
   size_t digits_start = i;
   uint64_t acc = 0;
+  bool overflow = false;
   while (i < len && is_digit(s[i], hex)) {
+    if (acc > (UINT64_MAX - digit_val(s[i])) / (hex ? 16u : 10u)) overflow = true;
     acc = acc * (hex ? 16u : 10u) + digit_val(s[i]);
     i ++;
   }
@@ -91,6 +93,8 @@ bool lbmc_parse_number(const char *s, size_t len, lbmc_number_t *out) {
     if (!found) return false;
   }
   if (is_float && t != LBMC_NUM_F32 && t != LBMC_NUM_F64) return false;
+  /* As the reader, an integer literal beyond 64 bits is an error. */
+  if (overflow && !is_float) return false;
 
   out->type = t;
   if (t == LBMC_NUM_F32 || t == LBMC_NUM_F64) {
@@ -103,9 +107,15 @@ bool lbmc_parse_number(const char *s, size_t len, lbmc_number_t *out) {
     if (t == LBMC_NUM_F32) out->v.f = (float)d; else out->v.d = d;
   } else if (t == LBMC_NUM_U || t == LBMC_NUM_U32 || t == LBMC_NUM_U64 ||
              t == LBMC_NUM_BYTE) {
-    out->v.u = neg ? (uint64_t)(-(int64_t)acc) : acc;
+    out->v.u = neg ? 0 - acc : acc;
+  } else if (t == LBMC_NUM_I && !neg && acc > INT64_MAX) {
+    /* The reader reads an i that does not fit an i64 as a u64. Smaller
+       ones it promotes itself from the constant's text. */
+    out->type = LBMC_NUM_U64;
+    out->v.u = acc;
   } else {
-    out->v.i = neg ? -(int64_t)acc : (int64_t)acc;
+    if (t == LBMC_NUM_I && neg && acc > (uint64_t)INT64_MAX + 1) return false;
+    out->v.i = (int64_t)(neg ? 0 - acc : acc);
   }
   return true;
 }
