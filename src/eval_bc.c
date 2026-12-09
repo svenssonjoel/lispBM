@@ -52,6 +52,8 @@
 
 #include <stddef.h>
 #include <string.h>
+#include <math.h>
+#include <float.h>
 
 #include "lbm_bc_format.h"
 #include "eval_bc.h"
@@ -441,7 +443,9 @@ static void exit_apply(eval_context_t *ctx, lbm_uint base, lbm_uint argc,
   BC_OP(LBM_BC_BUFGET_U16) \
   BC_OP(LBM_BC_BUFGET_I16) \
   BC_OP(LBM_BC_BUFSET_8) \
-  BC_OP(LBM_BC_BUFSET_16)
+  BC_OP(LBM_BC_BUFSET_16) \
+  BC_OP(LBM_BC_BUFGET_F32) \
+  BC_OP(LBM_BC_BUFSET_F32)
 
 static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc0) {
   // The hot state is kept as pointers so that it fits in registers:
@@ -976,24 +980,47 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
     CASE(LBM_BC_BUFGET_U16)
     CASE(LBM_BC_BUFGET_I16)
     CASE(LBM_BC_BUFSET_8)
-    CASE(LBM_BC_BUFSET_16) {
+    CASE(LBM_BC_BUFSET_16)
+    CASE(LBM_BC_BUFGET_F32)
+    CASE(LBM_BC_BUFSET_F32) {
       // The fast path is the extension's own result for an integer index
-      // in range (and an integer value). Everything else, including a
-      // symbol that is not the extension, is left to CALL_GLOBAL.
+      // in range (and an integer or f32 value). Everything else, including
+      // a symbol that is not the extension, is left to CALL_GLOBAL.
       lbm_value sym = CONST(ip[0]);
       lbm_uint argc = ip[1];
-      bool set = op >= LBM_BC_BUFSET_8;
-      lbm_uint n = (op == LBM_BC_BUFGET_U16 || op == LBM_BC_BUFGET_I16 || op == LBM_BC_BUFSET_16) ? 2 : 1;
+      bool set = op == LBM_BC_BUFSET_8 || op == LBM_BC_BUFSET_16 || op == LBM_BC_BUFSET_F32;
+      bool f32 = op == LBM_BC_BUFGET_F32 || op == LBM_BC_BUFSET_F32;
+      lbm_uint n = f32 ? 4 : (op == LBM_BC_BUFGET_U16 || op == LBM_BC_BUFGET_I16 || op == LBM_BC_BUFSET_16) ? 2 : 1;
       if (argc == (set ? 3u : 2u) && (lbm_uint)(sp - ob) >= argc &&
           lbm_is_symbol(sym) && SYMBOL_KIND(lbm_dec_sym(sym)) == SYMBOL_KIND_EXTENSION) {
         lbm_value *a = sp - argc;
         lbm_array_header_t *arr = set ? lbm_dec_array_rw(a[0]) : lbm_dec_array_r(a[0]);
         if (arr && lbm_type_of(a[1]) == LBM_TYPE_I && lbm_dec_i(a[1]) >= 0 &&
             (lbm_uint)lbm_dec_i(a[1]) < arr->size && arr->size - (lbm_uint)lbm_dec_i(a[1]) >= n &&
-            (!set || lbm_type_of(a[2]) == LBM_TYPE_I)) {
+            (!set || lbm_type_of(a[2]) == LBM_TYPE_I || (f32 && bc_is_f32(a[2])))) {
           uint8_t *d = (uint8_t *)arr->data + lbm_dec_i(a[1]);
           lbm_value r = ENC_SYM_TRUE;
-          if (set) {
+          // The extensions convert floats with frexpf and ldexpf, which
+          // give the IEEE bits for normal numbers but not for the cases
+          // that are left to them here.
+          if (f32 && set) {
+            float x = bc_is_f32(a[2]) ? bc_dec_f32(a[2]) : (float)lbm_dec_i(a[2]);
+            uint32_t bits = 0;
+            if (x != 0.0f) {
+              if (!(fabsf(x) >= 1.5e-38 && fabsf(x) <= FLT_MAX)) goto buf_call;
+              memcpy(&bits, &x, sizeof(bits));
+            }
+            d[0] = (uint8_t)(bits >> 24); d[1] = (uint8_t)(bits >> 16);
+            d[2] = (uint8_t)(bits >> 8);  d[3] = (uint8_t)bits;
+          } else if (f32) {
+            uint32_t bits = ((uint32_t)d[0] << 24) | ((uint32_t)d[1] << 16) | ((uint32_t)d[2] << 8) | d[3];
+            uint32_t e = (bits >> 23) & 0xFF;
+            if ((e == 0 && (bits << 1) != 0) || e == 255) goto buf_call;
+            float x;
+            memcpy(&x, &bits, sizeof(x));
+            SYNC();
+            r = bc_enc_f32(x);
+          } else if (set) {
             lbm_uint x = (lbm_uint)lbm_dec_i(a[2]);
             if (n == 2) { d[0] = (uint8_t)(x >> 8); d[1] = (uint8_t)x; }
             else d[0] = (uint8_t)x;
@@ -1011,6 +1038,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
           NEXT;
         }
       }
+    buf_call:
       op = LBM_BC_CALL_GLOBAL;
       goto call_global;
     }

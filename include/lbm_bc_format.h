@@ -164,6 +164,8 @@ typedef enum {
   LBM_BC_BUFGET_I16       = 0x7B,
   LBM_BC_BUFSET_8         = 0x7C, /* [u8 c, u8 argc] a i v -> t       */
   LBM_BC_BUFSET_16        = 0x7D,
+  LBM_BC_BUFGET_F32       = 0x7E,
+  LBM_BC_BUFSET_F32       = 0x7F,
 
   LBM_BC_NUM_OPCODES
 } lbm_bc_op_t;
@@ -197,6 +199,7 @@ static inline unsigned int lbm_bc_instr_len(uint8_t op) {
   case LBM_BC_MOV_LOCAL:
   case LBM_BC_BUFGET_U8: case LBM_BC_BUFGET_I8: case LBM_BC_BUFGET_U16:
   case LBM_BC_BUFGET_I16: case LBM_BC_BUFSET_8: case LBM_BC_BUFSET_16:
+  case LBM_BC_BUFGET_F32: case LBM_BC_BUFSET_F32:
     return 3;
   case LBM_BC_ADDI_LOCAL: case LBM_BC_SUBI_LOCAL:
     return 4;

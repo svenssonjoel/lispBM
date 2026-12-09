@@ -479,6 +479,7 @@ static const inline_t buf_inlines[] = {
   {"bufget-u16", LBM_BC_BUFGET_U16, 2}, {"bufget-i16", LBM_BC_BUFGET_I16, 2},
   {"bufset-u8",  LBM_BC_BUFSET_8,   3}, {"bufset-i8",  LBM_BC_BUFSET_8,   3},
   {"bufset-u16", LBM_BC_BUFSET_16,  3}, {"bufset-i16", LBM_BC_BUFSET_16,  3},
+  {"bufget-f32", LBM_BC_BUFGET_F32, 2}, {"bufset-f32", LBM_BC_BUFSET_F32, 3},
 };
 
 static bool try_inline_buf(comp_t *c, const char *name, size_t len,
@@ -1005,6 +1006,7 @@ static fmt_t op_format(uint8_t op) {
   case LBM_BC_CALL_GLOBAL: case LBM_BC_TAIL_CALL_GLOBAL: case LBM_BC_MOV_LOCAL:
   case LBM_BC_BUFGET_U8: case LBM_BC_BUFGET_I8: case LBM_BC_BUFGET_U16:
   case LBM_BC_BUFGET_I16: case LBM_BC_BUFSET_8: case LBM_BC_BUFSET_16:
+  case LBM_BC_BUFGET_F32: case LBM_BC_BUFSET_F32:
     return FMT_U8_U8;
   case LBM_BC_ADDI_LOCAL: case LBM_BC_SUBI_LOCAL:
     return FMT_U8_U8_U8;
