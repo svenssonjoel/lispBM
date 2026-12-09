@@ -504,7 +504,10 @@ lbm_value array_extension_buffer_get_i32(lbm_value *args, lbm_uint argn) {
 
   if (decode_get_args(&res, args, argn, &index, &be, &d_size, &data)) {
     if (buffer_get_uint(&value, data, d_size, be, index, 4)) {
-      res =lbm_enc_i((int32_t)value);
+      int32_t v = (int32_t)value;
+      res = lbm_enc_i(v);
+      // On 32-bit an i holds 28 bits, so larger values are boxed as i32.
+      if (lbm_dec_i(res) != v) res = lbm_enc_i32(v);
     }
   }
   return res;
