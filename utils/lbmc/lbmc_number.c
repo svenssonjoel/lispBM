@@ -26,6 +26,7 @@
 
 #include <string.h>
 #include <stdlib.h>
+#include <locale.h>
 #include "lbmc.h"
 
 typedef struct { const char *s; lbmc_num_type_t t; } suffix_t;
@@ -99,6 +100,10 @@ bool lbmc_parse_number(const char *s, size_t len, lbmc_number_t *out) {
     if (n >= sizeof(buf)) return false;
     memcpy(buf, s, n);
     buf[n] = 0;
+    /* strtod expects the decimal point of the C locale, which is a comma
+       in many locales when the program has set one (as Qt does on Unix). */
+    char *dot = memchr(buf, '.', n);
+    if (dot) *dot = localeconv()->decimal_point[0];
     double d = strtod(buf, NULL);
     if (t == LBMC_NUM_F32) out->v.f = (float)d; else out->v.d = d;
   } else if (t == LBMC_NUM_U || t == LBMC_NUM_U32 || t == LBMC_NUM_U64 ||
