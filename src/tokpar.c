@@ -500,6 +500,7 @@ int tok_integer(lbm_char_channel_t *chan, token_int *result) {
       } else {
         val = (uint32_t)c - '0';
       }
+      if (acc > (UINT64_MAX - val) / 0x10) return TOKENIZER_NUMBER_ERROR;
       acc = (acc * 0x10) + val;
       n++;
       res = lbm_channel_peek(chan, n, &c);
@@ -511,6 +512,7 @@ int tok_integer(lbm_char_channel_t *chan, token_int *result) {
     res = lbm_channel_peek(chan, n, &c);
     if (res == CHANNEL_MORE) return TOKENIZER_NEED_MORE;
     while (c >= '0' && c <= '9') {
+      if (acc > (UINT64_MAX - (uint32_t)(c - '0')) / 10) return TOKENIZER_NUMBER_ERROR;
       acc = (acc*10) + (uint32_t)(c - '0');
       n++;
       res = lbm_channel_peek(chan, n, &c);
