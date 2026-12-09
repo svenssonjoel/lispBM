@@ -52,7 +52,7 @@
 
 #include <stdint.h>
 
-#define LBM_BC_FORMAT_VERSION    2
+#define LBM_BC_FORMAT_VERSION    3
 
 /* Chunk header, at the start of the code bytearray. */
 #define LBM_BC_HDR_VERSION       0  /* u8  */
@@ -156,6 +156,15 @@ typedef enum {
   LBM_BC_BXOR             = 0x74, /* a b -> r   (bitwise-xor)         */
   LBM_BC_BNOT             = 0x75, /* v -> r     (bitwise-not)         */
 
+  /* Inlined byte array extensions, big endian. Operands as CALL_GLOBAL,
+     which they behave as unless the extension can be done inline. */
+  LBM_BC_BUFGET_U8        = 0x78, /* [u8 c, u8 argc] a i -> r         */
+  LBM_BC_BUFGET_I8        = 0x79,
+  LBM_BC_BUFGET_U16       = 0x7A,
+  LBM_BC_BUFGET_I16       = 0x7B,
+  LBM_BC_BUFSET_8         = 0x7C, /* [u8 c, u8 argc] a i v -> t       */
+  LBM_BC_BUFSET_16        = 0x7D,
+
   LBM_BC_NUM_OPCODES
 } lbm_bc_op_t;
 
@@ -186,6 +195,8 @@ static inline unsigned int lbm_bc_instr_len(uint8_t op) {
   case LBM_BC_CALL_FUND: case LBM_BC_CALL_EXT: case LBM_BC_CALL_APPFUN:
   case LBM_BC_CALL_GLOBAL: case LBM_BC_TAIL_CALL_GLOBAL:
   case LBM_BC_MOV_LOCAL:
+  case LBM_BC_BUFGET_U8: case LBM_BC_BUFGET_I8: case LBM_BC_BUFGET_U16:
+  case LBM_BC_BUFGET_I16: case LBM_BC_BUFSET_8: case LBM_BC_BUFSET_16:
     return 3;
   case LBM_BC_ADDI_LOCAL: case LBM_BC_SUBI_LOCAL:
     return 4;

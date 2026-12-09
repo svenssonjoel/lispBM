@@ -472,6 +472,26 @@ static bool try_inline(comp_t *c, const char *name, size_t len,
   return false;
 }
 
+/* Byte array extensions with an inline fast path in the VM. Only the
+   forms without a byte order argument, which default to big endian. */
+static const inline_t buf_inlines[] = {
+  {"bufget-u8",  LBM_BC_BUFGET_U8,  2}, {"bufget-i8",  LBM_BC_BUFGET_I8,  2},
+  {"bufget-u16", LBM_BC_BUFGET_U16, 2}, {"bufget-i16", LBM_BC_BUFGET_I16, 2},
+  {"bufset-u8",  LBM_BC_BUFSET_8,   3}, {"bufset-i8",  LBM_BC_BUFSET_8,   3},
+  {"bufset-u16", LBM_BC_BUFSET_16,  3}, {"bufset-i16", LBM_BC_BUFSET_16,  3},
+};
+
+static bool try_inline_buf(comp_t *c, const char *name, size_t len,
+                           lbmc_node *e, unsigned int k, bool tail) {
+  for (unsigned int i = 0; i < sizeof(buf_inlines) / sizeof(buf_inlines[0]); i ++) {
+    if (name_eq(name, len, buf_inlines[i].name) && k - 1 == buf_inlines[i].arity) {
+      comp_named_call(c, buf_inlines[i].op, e[0], e, k, tail);
+      return true;
+    }
+  }
+  return false;
+}
+
 /* Apply-funs that read or modify the local environment. Bytecode frames
    do not have one, so their behaviour would differ. */
 static bool env_dependent(const char *name, size_t len) {
@@ -937,6 +957,7 @@ static void comp_list(comp_t *c, lbmc_node n, bool tail) {
   if (name_eq(name, len, "looprange"))   { comp_looprange(c, e, k, tail); return; }
   if (name_eq(name, len, "loopforeach")) { comp_loopforeach(c, e, k, tail); return; }
   if (known_macro(name, len)) fail(c, LBMC_MACRO, n);
+  if (try_inline_buf(c, name, len, e, k, tail)) return;
 
   switch (classify(c, name, len)) {
   case LBMC_SYM_EXTENSION: comp_named_call(c, LBM_BC_CALL_EXT, e[0], e, k, tail); return;
@@ -982,6 +1003,8 @@ static fmt_t op_format(uint8_t op) {
     return FMT_J16;
   case LBM_BC_CALL_FUND: case LBM_BC_CALL_EXT: case LBM_BC_CALL_APPFUN:
   case LBM_BC_CALL_GLOBAL: case LBM_BC_TAIL_CALL_GLOBAL: case LBM_BC_MOV_LOCAL:
+  case LBM_BC_BUFGET_U8: case LBM_BC_BUFGET_I8: case LBM_BC_BUFGET_U16:
+  case LBM_BC_BUFGET_I16: case LBM_BC_BUFSET_8: case LBM_BC_BUFSET_16:
     return FMT_U8_U8;
   case LBM_BC_ADDI_LOCAL: case LBM_BC_SUBI_LOCAL:
     return FMT_U8_U8_U8;

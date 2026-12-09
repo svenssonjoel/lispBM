@@ -68,6 +68,12 @@ static const char *op_name(uint8_t op) {
   case LBM_BC_BOR: return "BOR";
   case LBM_BC_BXOR: return "BXOR";
   case LBM_BC_BNOT: return "BNOT";
+  case LBM_BC_BUFGET_U8: return "BUFGET_U8";
+  case LBM_BC_BUFGET_I8: return "BUFGET_I8";
+  case LBM_BC_BUFGET_U16: return "BUFGET_U16";
+  case LBM_BC_BUFGET_I16: return "BUFGET_I16";
+  case LBM_BC_BUFSET_8: return "BUFSET_8";
+  case LBM_BC_BUFSET_16: return "BUFSET_16";
   case LBM_BC_MOV_LOCAL: return "MOV_LOCAL";
   case LBM_BC_ADDI_LOCAL: return "ADDI_LOCAL";
   case LBM_BC_SUBI_LOCAL: return "SUBI_LOCAL";
@@ -124,6 +130,8 @@ static unsigned int fmt_instr(out_t *o, const uint8_t *c, size_t n, size_t pc) {
       break;
     case LBM_BC_CALL_FUND: case LBM_BC_CALL_EXT: case LBM_BC_CALL_APPFUN:
     case LBM_BC_CALL_GLOBAL: case LBM_BC_TAIL_CALL_GLOBAL:
+    case LBM_BC_BUFGET_U8: case LBM_BC_BUFGET_I8: case LBM_BC_BUFGET_U16:
+    case LBM_BC_BUFGET_I16: case LBM_BC_BUFSET_8: case LBM_BC_BUFSET_16:
       put(o, " k%u %u", c[pc + 1], c[pc + 2]);
       break;
     case LBM_BC_MOV_LOCAL:

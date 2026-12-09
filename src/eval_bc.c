@@ -435,7 +435,13 @@ static void exit_apply(eval_context_t *ctx, lbm_uint base, lbm_uint argc,
   BC_OP(LBM_BC_BAND) \
   BC_OP(LBM_BC_BOR) \
   BC_OP(LBM_BC_BXOR) \
-  BC_OP(LBM_BC_BNOT)
+  BC_OP(LBM_BC_BNOT) \
+  BC_OP(LBM_BC_BUFGET_U8) \
+  BC_OP(LBM_BC_BUFGET_I8) \
+  BC_OP(LBM_BC_BUFGET_U16) \
+  BC_OP(LBM_BC_BUFGET_I16) \
+  BC_OP(LBM_BC_BUFSET_8) \
+  BC_OP(LBM_BC_BUFSET_16)
 
 static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc0) {
   // The hot state is kept as pointers so that it fits in registers:
@@ -718,6 +724,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
     CASE(LBM_BC_TAIL_CALL_GLOBAL)
     CASE(LBM_BC_CALL)
     CASE(LBM_BC_TAIL_CALL) {
+    call_global:;
       lbm_uint instr_pc = PC() - 1;
       bool is_tail = (op == LBM_BC_TAIL_CALL_GLOBAL || op == LBM_BC_TAIL_CALL);
       lbm_value fun;
@@ -964,6 +971,49 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
         sp[-1] = call_fundamental_ix(SYMBOL_IX(SYM_BITWISE_NOT), sp - 1, 1);
       }
     } NEXT;
+    CASE(LBM_BC_BUFGET_U8)
+    CASE(LBM_BC_BUFGET_I8)
+    CASE(LBM_BC_BUFGET_U16)
+    CASE(LBM_BC_BUFGET_I16)
+    CASE(LBM_BC_BUFSET_8)
+    CASE(LBM_BC_BUFSET_16) {
+      // The fast path is the extension's own result for an integer index
+      // in range (and an integer value). Everything else, including a
+      // symbol that is not the extension, is left to CALL_GLOBAL.
+      lbm_value sym = CONST(ip[0]);
+      lbm_uint argc = ip[1];
+      bool set = op >= LBM_BC_BUFSET_8;
+      lbm_uint n = (op == LBM_BC_BUFGET_U16 || op == LBM_BC_BUFGET_I16 || op == LBM_BC_BUFSET_16) ? 2 : 1;
+      if (argc == (set ? 3u : 2u) && (lbm_uint)(sp - ob) >= argc &&
+          lbm_is_symbol(sym) && SYMBOL_KIND(lbm_dec_sym(sym)) == SYMBOL_KIND_EXTENSION) {
+        lbm_value *a = sp - argc;
+        lbm_array_header_t *arr = set ? lbm_dec_array_rw(a[0]) : lbm_dec_array_r(a[0]);
+        if (arr && lbm_type_of(a[1]) == LBM_TYPE_I && lbm_dec_i(a[1]) >= 0 &&
+            (lbm_uint)lbm_dec_i(a[1]) < arr->size && arr->size - (lbm_uint)lbm_dec_i(a[1]) >= n &&
+            (!set || lbm_type_of(a[2]) == LBM_TYPE_I)) {
+          uint8_t *d = (uint8_t *)arr->data + lbm_dec_i(a[1]);
+          lbm_value r = ENC_SYM_TRUE;
+          if (set) {
+            lbm_uint x = (lbm_uint)lbm_dec_i(a[2]);
+            if (n == 2) { d[0] = (uint8_t)(x >> 8); d[1] = (uint8_t)x; }
+            else d[0] = (uint8_t)x;
+          } else {
+            lbm_uint x = (n == 2) ? (lbm_uint)((d[0] << 8) | d[1]) : d[0];
+            switch (op) {
+            case LBM_BC_BUFGET_I8:  r = lbm_enc_i((int8_t)x); break;
+            case LBM_BC_BUFGET_I16: r = lbm_enc_i((int16_t)x); break;
+            default:                r = lbm_enc_i((lbm_int)x); break;
+            }
+          }
+          ip += 2;
+          sp = a;
+          *sp++ = r;
+          NEXT;
+        }
+      }
+      op = LBM_BC_CALL_GLOBAL;
+      goto call_global;
+    }
     CASE(LBM_BC_NOT) {
       NEED_OPS(1);
       sp[-1] = BOOL(lbm_is_symbol_nil(sp[-1]));
