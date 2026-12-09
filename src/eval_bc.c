@@ -52,6 +52,8 @@
 
 #include <stddef.h>
 #include <string.h>
+#include <math.h>
+#include <float.h>
 
 #include "lbm_bc_format.h"
 #include "eval_bc.h"
@@ -429,7 +431,21 @@ static void exit_apply(eval_context_t *ctx, lbm_uint base, lbm_uint argc,
   BC_OP(LBM_BC_JNGT_LL) \
   BC_OP(LBM_BC_JNLE_LL) \
   BC_OP(LBM_BC_JNGE_LL) \
-  BC_OP(LBM_BC_JNEQ_LL)
+  BC_OP(LBM_BC_JNEQ_LL) \
+  BC_OP(LBM_BC_SHL) \
+  BC_OP(LBM_BC_SHR) \
+  BC_OP(LBM_BC_BAND) \
+  BC_OP(LBM_BC_BOR) \
+  BC_OP(LBM_BC_BXOR) \
+  BC_OP(LBM_BC_BNOT) \
+  BC_OP(LBM_BC_BUFGET_U8) \
+  BC_OP(LBM_BC_BUFGET_I8) \
+  BC_OP(LBM_BC_BUFGET_U16) \
+  BC_OP(LBM_BC_BUFGET_I16) \
+  BC_OP(LBM_BC_BUFSET_8) \
+  BC_OP(LBM_BC_BUFSET_16) \
+  BC_OP(LBM_BC_BUFGET_F32) \
+  BC_OP(LBM_BC_BUFSET_F32)
 
 static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc0) {
   // The hot state is kept as pointers so that it fits in registers:
@@ -659,6 +675,23 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
       RELOAD_FRAME(); // the fundamental may have mutated the chunk (setcar, ...)
       PUSH(res);
     } NEXT;
+      /* Call extension F on the ARGC operands at the top of the stack,
+         as the evaluator applies an extension. */
+#define CALL_EXTENSION(F, SYM, ARGC)                                    \
+      {                                                                 \
+        SYNC();                                                         \
+        lbm_value res = call_with_gc(F, sp - (ARGC), (ARGC), (SYM));    \
+        sp -= (ARGC);                                                   \
+        if (lbm_eval_handle_blocking_extension()) {                     \
+          /* Context is blocked. On wake-up ctx->r is the result. */    \
+          EXIT(PC(), LBM_BC_RESUME);                                    \
+          SYNC();                                                       \
+          return;                                                       \
+        }                                                               \
+        bc_mut_epoch ++;                                                \
+        RELOAD_FRAME();                                                 \
+        PUSH(res);                                                      \
+      } NEXT;
     CASE(LBM_BC_CALL_EXT) {
       lbm_uint ci = RD_U8();
       lbm_value sym = CONST(ci);
@@ -669,19 +702,8 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
           SYMBOL_IX(s) >= lbm_get_max_extensions()) MALFORMED();
       extension_fptr f = extension_table[SYMBOL_IX(s)].fptr;
       if (!f) MALFORMED();
-      SYNC();
-      lbm_value res = call_with_gc(f, sp - argc, argc, sym);
-      sp -= argc;
-      if (lbm_eval_handle_blocking_extension()) {
-        // Context is blocked. On wake-up ctx->r is the result.
-        EXIT(PC(), LBM_BC_RESUME);
-        SYNC();
-        return;
-      }
-      bc_mut_epoch ++;
-      RELOAD_FRAME();
-      PUSH(res);
-    } NEXT;
+      CALL_EXTENSION(f, sym, argc)
+    }
     CASE(LBM_BC_CALL_APPFUN) {
       lbm_uint ci = RD_U8();
       lbm_value sym = CONST(ci);
@@ -706,6 +728,7 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
     CASE(LBM_BC_TAIL_CALL_GLOBAL)
     CASE(LBM_BC_CALL)
     CASE(LBM_BC_TAIL_CALL) {
+    call_global:;
       lbm_uint instr_pc = PC() - 1;
       bool is_tail = (op == LBM_BC_TAIL_CALL_GLOBAL || op == LBM_BC_TAIL_CALL);
       lbm_value fun;
@@ -723,6 +746,14 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
         } else if (!lbm_is_symbol(sym)) {
           MALFORMED();
         } else if (lbm_dec_sym(sym) < RUNTIME_SYMBOLS_START) {
+          lbm_uint s = lbm_dec_sym(sym);
+          // A front end that cannot tell extensions from globals compiles
+          // their calls as CALL_GLOBAL. Calling them here, as CALL_EXT
+          // does, saves leaving the VM to apply them in the evaluator.
+          if (op == LBM_BC_CALL_GLOBAL && SYMBOL_KIND(s) == SYMBOL_KIND_EXTENSION &&
+              SYMBOL_IX(s) < lbm_get_max_extensions() && extension_table[SYMBOL_IX(s)].fptr) {
+            CALL_EXTENSION(extension_table[SYMBOL_IX(s)].fptr, sym, argc)
+          }
           fun = sym; // built-in function symbol: apply generically
         } else if (!lbm_global_env_lookup(&fun, sym)) {
           // Miss: evaluate the symbol in the evaluator (dynamic
@@ -927,6 +958,90 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
       } NEXT;
     CASE(LBM_BC_DIV) DIVMOD_FAST(/, SYM_DIV)
     CASE(LBM_BC_MOD) DIVMOD_FAST(%, SYM_MOD)
+      /* Bitwise: the i fast paths are the LBM_TYPE_I cases of the
+         fundamentals, where the shift count is read as a u32. */
+    CASE(LBM_BC_SHL) BINOP_FAST(lbm_enc_i(x << (uint32_t)y), SYM_SHL)
+    CASE(LBM_BC_SHR) BINOP_FAST(lbm_enc_i(x >> (uint32_t)y), SYM_SHR)
+    CASE(LBM_BC_BAND) BINOP_FAST(lbm_enc_i(x & y), SYM_BITWISE_AND)
+    CASE(LBM_BC_BOR) BINOP_FAST(lbm_enc_i(x | y), SYM_BITWISE_OR)
+    CASE(LBM_BC_BXOR) BINOP_FAST(lbm_enc_i(x ^ y), SYM_BITWISE_XOR)
+    CASE(LBM_BC_BNOT) {
+      NEED_OPS(1);
+      lbm_value v = sp[-1];
+      if (lbm_type_of(v) == LBM_TYPE_I) {
+        sp[-1] = lbm_enc_i(~lbm_dec_i(v));
+      } else {
+        SYNC();
+        sp[-1] = call_fundamental_ix(SYMBOL_IX(SYM_BITWISE_NOT), sp - 1, 1);
+      }
+    } NEXT;
+    CASE(LBM_BC_BUFGET_U8)
+    CASE(LBM_BC_BUFGET_I8)
+    CASE(LBM_BC_BUFGET_U16)
+    CASE(LBM_BC_BUFGET_I16)
+    CASE(LBM_BC_BUFSET_8)
+    CASE(LBM_BC_BUFSET_16)
+    CASE(LBM_BC_BUFGET_F32)
+    CASE(LBM_BC_BUFSET_F32) {
+      // The fast path is the extension's own result for an integer index
+      // in range (and an integer or f32 value). Everything else, including
+      // a symbol that is not the extension, is left to CALL_GLOBAL.
+      lbm_value sym = CONST(ip[0]);
+      lbm_uint argc = ip[1];
+      bool set = op == LBM_BC_BUFSET_8 || op == LBM_BC_BUFSET_16 || op == LBM_BC_BUFSET_F32;
+      bool f32 = op == LBM_BC_BUFGET_F32 || op == LBM_BC_BUFSET_F32;
+      lbm_uint n = f32 ? 4 : (op == LBM_BC_BUFGET_U16 || op == LBM_BC_BUFGET_I16 || op == LBM_BC_BUFSET_16) ? 2 : 1;
+      if (argc == (set ? 3u : 2u) && (lbm_uint)(sp - ob) >= argc &&
+          lbm_is_symbol(sym) && SYMBOL_KIND(lbm_dec_sym(sym)) == SYMBOL_KIND_EXTENSION) {
+        lbm_value *a = sp - argc;
+        lbm_array_header_t *arr = set ? lbm_dec_array_rw(a[0]) : lbm_dec_array_r(a[0]);
+        if (arr && lbm_type_of(a[1]) == LBM_TYPE_I && lbm_dec_i(a[1]) >= 0 &&
+            (lbm_uint)lbm_dec_i(a[1]) < arr->size && arr->size - (lbm_uint)lbm_dec_i(a[1]) >= n &&
+            (!set || lbm_type_of(a[2]) == LBM_TYPE_I || (f32 && bc_is_f32(a[2])))) {
+          uint8_t *d = (uint8_t *)arr->data + lbm_dec_i(a[1]);
+          lbm_value r = ENC_SYM_TRUE;
+          // The extensions convert floats with frexpf and ldexpf, which
+          // give the IEEE bits for normal numbers but not for the cases
+          // that are left to them here.
+          if (f32 && set) {
+            float x = bc_is_f32(a[2]) ? bc_dec_f32(a[2]) : (float)lbm_dec_i(a[2]);
+            uint32_t bits = 0;
+            if (x != 0.0f) {
+              if (!(fabsf(x) >= 1.5e-38 && fabsf(x) <= FLT_MAX)) goto buf_call;
+              memcpy(&bits, &x, sizeof(bits));
+            }
+            d[0] = (uint8_t)(bits >> 24); d[1] = (uint8_t)(bits >> 16);
+            d[2] = (uint8_t)(bits >> 8);  d[3] = (uint8_t)bits;
+          } else if (f32) {
+            uint32_t bits = ((uint32_t)d[0] << 24) | ((uint32_t)d[1] << 16) | ((uint32_t)d[2] << 8) | d[3];
+            uint32_t e = (bits >> 23) & 0xFF;
+            if ((e == 0 && (bits << 1) != 0) || e == 255) goto buf_call;
+            float x;
+            memcpy(&x, &bits, sizeof(x));
+            SYNC();
+            r = bc_enc_f32(x);
+          } else if (set) {
+            lbm_uint x = (lbm_uint)lbm_dec_i(a[2]);
+            if (n == 2) { d[0] = (uint8_t)(x >> 8); d[1] = (uint8_t)x; }
+            else d[0] = (uint8_t)x;
+          } else {
+            lbm_uint x = (n == 2) ? (lbm_uint)((d[0] << 8) | d[1]) : d[0];
+            switch (op) {
+            case LBM_BC_BUFGET_I8:  r = lbm_enc_i((int8_t)x); break;
+            case LBM_BC_BUFGET_I16: r = lbm_enc_i((int16_t)x); break;
+            default:                r = lbm_enc_i((lbm_int)x); break;
+            }
+          }
+          ip += 2;
+          sp = a;
+          *sp++ = r;
+          NEXT;
+        }
+      }
+    buf_call:
+      op = LBM_BC_CALL_GLOBAL;
+      goto call_global;
+    }
     CASE(LBM_BC_NOT) {
       NEED_OPS(1);
       sp[-1] = BOOL(lbm_is_symbol_nil(sp[-1]));

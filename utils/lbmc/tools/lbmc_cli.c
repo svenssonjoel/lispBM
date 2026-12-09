@@ -51,6 +51,7 @@
 #include <string.h>
 #include <math.h>
 #include "lbmc.h"
+#include "lbm_bc_format.h"
 
 /* ------------------------------------------------------------------ */
 /* AST                                                                */
@@ -519,7 +520,7 @@ int main(int argc, char **argv) {
     sink.out = fopen(lisp_name, "w");
     sink.lbc = fopen(lbc_name, "wb");
     if (!sink.out || !sink.lbc) { perror(base); return 1; }
-    const unsigned char fhdr[4] = { 'L', 'B', 'C', 1 /* LBM_BC_FORMAT_VERSION */ };
+    const unsigned char fhdr[4] = { 'L', 'B', 'C', LBM_BC_FORMAT_VERSION };
     fwrite(fhdr, 1, sizeof(fhdr), sink.lbc);
     sink.lbc_pos = sizeof(fhdr);
     sink.code_sym = code_sym;
