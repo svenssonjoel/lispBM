@@ -659,6 +659,23 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
       RELOAD_FRAME(); // the fundamental may have mutated the chunk (setcar, ...)
       PUSH(res);
     } NEXT;
+      /* Call extension F on the ARGC operands at the top of the stack,
+         as the evaluator applies an extension. */
+#define CALL_EXTENSION(F, SYM, ARGC)                                    \
+      {                                                                 \
+        SYNC();                                                         \
+        lbm_value res = call_with_gc(F, sp - (ARGC), (ARGC), (SYM));    \
+        sp -= (ARGC);                                                   \
+        if (lbm_eval_handle_blocking_extension()) {                     \
+          /* Context is blocked. On wake-up ctx->r is the result. */    \
+          EXIT(PC(), LBM_BC_RESUME);                                    \
+          SYNC();                                                       \
+          return;                                                       \
+        }                                                               \
+        bc_mut_epoch ++;                                                \
+        RELOAD_FRAME();                                                 \
+        PUSH(res);                                                      \
+      } NEXT;
     CASE(LBM_BC_CALL_EXT) {
       lbm_uint ci = RD_U8();
       lbm_value sym = CONST(ci);
@@ -669,19 +686,8 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
           SYMBOL_IX(s) >= lbm_get_max_extensions()) MALFORMED();
       extension_fptr f = extension_table[SYMBOL_IX(s)].fptr;
       if (!f) MALFORMED();
-      SYNC();
-      lbm_value res = call_with_gc(f, sp - argc, argc, sym);
-      sp -= argc;
-      if (lbm_eval_handle_blocking_extension()) {
-        // Context is blocked. On wake-up ctx->r is the result.
-        EXIT(PC(), LBM_BC_RESUME);
-        SYNC();
-        return;
-      }
-      bc_mut_epoch ++;
-      RELOAD_FRAME();
-      PUSH(res);
-    } NEXT;
+      CALL_EXTENSION(f, sym, argc)
+    }
     CASE(LBM_BC_CALL_APPFUN) {
       lbm_uint ci = RD_U8();
       lbm_value sym = CONST(ci);
@@ -723,6 +729,14 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
         } else if (!lbm_is_symbol(sym)) {
           MALFORMED();
         } else if (lbm_dec_sym(sym) < RUNTIME_SYMBOLS_START) {
+          lbm_uint s = lbm_dec_sym(sym);
+          // A front end that cannot tell extensions from globals compiles
+          // their calls as CALL_GLOBAL. Calling them here, as CALL_EXT
+          // does, saves leaving the VM to apply them in the evaluator.
+          if (op == LBM_BC_CALL_GLOBAL && SYMBOL_KIND(s) == SYMBOL_KIND_EXTENSION &&
+              SYMBOL_IX(s) < lbm_get_max_extensions() && extension_table[SYMBOL_IX(s)].fptr) {
+            CALL_EXTENSION(extension_table[SYMBOL_IX(s)].fptr, sym, argc)
+          }
           fun = sym; // built-in function symbol: apply generically
         } else if (!lbm_global_env_lookup(&fun, sym)) {
           // Miss: evaluate the symbol in the evaluator (dynamic
