@@ -4576,9 +4576,26 @@ static void cont_read_next_token(eval_context_t *ctx) {
     case TOKTYPEBYTE:
       res = lbm_enc_char((uint8_t)(int_result.negative ? -int_result.value : int_result.value));
       break;
-    case TOKTYPEI:
-      res = lbm_enc_i((lbm_int)(int_result.negative ? -int_result.value : int_result.value));
-      break;
+    case TOKTYPEI: {
+      // A literal that does not fit an i is read as the smallest boxed
+      // type that holds it, so that it is the same number on 32 and 64-bit.
+      uint64_t v = int_result.value;
+      if (int_result.negative && v > (uint64_t)INT64_MAX + 1) {
+        READ_ERROR_CTX(lbm_channel_row(chan), lbm_channel_column(chan));
+      }
+      int64_t x = (int64_t)(int_result.negative ? 0 - v : v);
+      if (!int_result.negative && v > INT64_MAX) {
+        WITH_GC(res, lbm_enc_u64(v));
+      } else if (lbm_dec_i(lbm_enc_i((lbm_int)x)) == x) {
+        res = lbm_enc_i((lbm_int)x);
+      } else if (x >= INT32_MIN && x <= INT32_MAX) {
+        WITH_GC(res, lbm_enc_i32((int32_t)x));
+      } else if (x >= 0 && x <= UINT32_MAX) {
+        WITH_GC(res, lbm_enc_u32((uint32_t)x));
+      } else {
+        WITH_GC(res, lbm_enc_i64(x));
+      }
+    } break;
     case TOKTYPEU:
       res = lbm_enc_u((lbm_uint)(int_result.negative ? -int_result.value : int_result.value));
       break;

@@ -368,7 +368,8 @@ int lbm_get_symbol_by_name(const char *name, lbm_uint* id) {
    }
 
   // loop through extensions
-  for (unsigned int i = 0; i < lbm_get_max_extensions(); i ++) {
+  lbm_uint num_ext = lbm_get_num_extensions();
+  for (unsigned int i = 0; i < num_ext; i ++) {
     if (extension_table[i].name && str_eq(name, extension_table[i].name)) {
       *id = EXTENSION_SYMBOLS_START + i;
       res = 1; goto get_symbol_by_name_done;
