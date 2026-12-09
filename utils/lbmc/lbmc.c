@@ -453,6 +453,9 @@ static const inline_t inlines[] = {
   {"<",   LBM_BC_LT,     2}, {">",   LBM_BC_GT,  2}, {"<=", LBM_BC_LE, 2},
   {">=",  LBM_BC_GE,     2}, {"eq",  LBM_BC_EQ,  2}, {"not", LBM_BC_NOT, 1},
   {"car", LBM_BC_CAR,    1}, {"cdr", LBM_BC_CDR, 1}, {"cons", LBM_BC_CONS, 2},
+  {"shl", LBM_BC_SHL,    2}, {"shr", LBM_BC_SHR, 2}, {"bitwise-and", LBM_BC_BAND, 2},
+  {"bitwise-or", LBM_BC_BOR, 2}, {"bitwise-xor", LBM_BC_BXOR, 2},
+  {"bitwise-not", LBM_BC_BNOT, 1},
 };
 
 static bool try_inline(comp_t *c, const char *name, size_t len,

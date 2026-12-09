@@ -429,7 +429,13 @@ static void exit_apply(eval_context_t *ctx, lbm_uint base, lbm_uint argc,
   BC_OP(LBM_BC_JNGT_LL) \
   BC_OP(LBM_BC_JNLE_LL) \
   BC_OP(LBM_BC_JNGE_LL) \
-  BC_OP(LBM_BC_JNEQ_LL)
+  BC_OP(LBM_BC_JNEQ_LL) \
+  BC_OP(LBM_BC_SHL) \
+  BC_OP(LBM_BC_SHR) \
+  BC_OP(LBM_BC_BAND) \
+  BC_OP(LBM_BC_BOR) \
+  BC_OP(LBM_BC_BXOR) \
+  BC_OP(LBM_BC_BNOT)
 
 static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc0) {
   // The hot state is kept as pointers so that it fits in registers:
@@ -927,6 +933,23 @@ static void bc_run(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc
       } NEXT;
     CASE(LBM_BC_DIV) DIVMOD_FAST(/, SYM_DIV)
     CASE(LBM_BC_MOD) DIVMOD_FAST(%, SYM_MOD)
+      /* Bitwise: the i fast paths are the LBM_TYPE_I cases of the
+         fundamentals, where the shift count is read as a u32. */
+    CASE(LBM_BC_SHL) BINOP_FAST(lbm_enc_i(x << (uint32_t)y), SYM_SHL)
+    CASE(LBM_BC_SHR) BINOP_FAST(lbm_enc_i(x >> (uint32_t)y), SYM_SHR)
+    CASE(LBM_BC_BAND) BINOP_FAST(lbm_enc_i(x & y), SYM_BITWISE_AND)
+    CASE(LBM_BC_BOR) BINOP_FAST(lbm_enc_i(x | y), SYM_BITWISE_OR)
+    CASE(LBM_BC_BXOR) BINOP_FAST(lbm_enc_i(x ^ y), SYM_BITWISE_XOR)
+    CASE(LBM_BC_BNOT) {
+      NEED_OPS(1);
+      lbm_value v = sp[-1];
+      if (lbm_type_of(v) == LBM_TYPE_I) {
+        sp[-1] = lbm_enc_i(~lbm_dec_i(v));
+      } else {
+        SYNC();
+        sp[-1] = call_fundamental_ix(SYMBOL_IX(SYM_BITWISE_NOT), sp - 1, 1);
+      }
+    } NEXT;
     CASE(LBM_BC_NOT) {
       NEED_OPS(1);
       sp[-1] = BOOL(lbm_is_symbol_nil(sp[-1]));

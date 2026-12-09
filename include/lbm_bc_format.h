@@ -52,7 +52,7 @@
 
 #include <stdint.h>
 
-#define LBM_BC_FORMAT_VERSION    1
+#define LBM_BC_FORMAT_VERSION    2
 
 /* Chunk header, at the start of the code bytearray. */
 #define LBM_BC_HDR_VERSION       0  /* u8  */
@@ -148,6 +148,14 @@ typedef enum {
   LBM_BC_JNGE_LL          = 0x63,
   LBM_BC_JNEQ_LL          = 0x64,
 
+  /* Inlined bitwise built-ins */
+  LBM_BC_SHL              = 0x70, /* a b -> r   (shl)                 */
+  LBM_BC_SHR              = 0x71, /* a b -> r   (shr)                 */
+  LBM_BC_BAND             = 0x72, /* a b -> r   (bitwise-and)         */
+  LBM_BC_BOR              = 0x73, /* a b -> r   (bitwise-or)          */
+  LBM_BC_BXOR             = 0x74, /* a b -> r   (bitwise-xor)         */
+  LBM_BC_BNOT             = 0x75, /* v -> r     (bitwise-not)         */
+
   LBM_BC_NUM_OPCODES
 } lbm_bc_op_t;
 
@@ -164,6 +172,8 @@ static inline unsigned int lbm_bc_instr_len(uint8_t op) {
   case LBM_BC_MOD: case LBM_BC_NUM_EQ: case LBM_BC_LT: case LBM_BC_GT:
   case LBM_BC_LE: case LBM_BC_GE: case LBM_BC_EQ: case LBM_BC_NOT:
   case LBM_BC_CAR: case LBM_BC_CDR: case LBM_BC_CONS:
+  case LBM_BC_SHL: case LBM_BC_SHR: case LBM_BC_BAND: case LBM_BC_BOR:
+  case LBM_BC_BXOR: case LBM_BC_BNOT:
     return 1;
   case LBM_BC_PUSH_I8: case LBM_BC_PUSH_CONST: case LBM_BC_SLIDE:
   case LBM_BC_GET_LOCAL: case LBM_BC_SET_LOCAL: case LBM_BC_GET_GLOBAL:

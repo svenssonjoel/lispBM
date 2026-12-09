@@ -62,6 +62,12 @@ static const char *op_name(uint8_t op) {
   case LBM_BC_CAR: return "CAR";
   case LBM_BC_CDR: return "CDR";
   case LBM_BC_CONS: return "CONS";
+  case LBM_BC_SHL: return "SHL";
+  case LBM_BC_SHR: return "SHR";
+  case LBM_BC_BAND: return "BAND";
+  case LBM_BC_BOR: return "BOR";
+  case LBM_BC_BXOR: return "BXOR";
+  case LBM_BC_BNOT: return "BNOT";
   case LBM_BC_MOV_LOCAL: return "MOV_LOCAL";
   case LBM_BC_ADDI_LOCAL: return "ADDI_LOCAL";
   case LBM_BC_SUBI_LOCAL: return "SUBI_LOCAL";
