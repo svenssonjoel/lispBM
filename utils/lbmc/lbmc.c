@@ -114,6 +114,7 @@ typedef struct {
   int          depth;
   int          max_stack;
   unsigned int rec;
+  int          rest_slot;   /* local of the rest-args list, -1 if unused */
 } comp_t;
 
 /* ------------------------------------------------------------------ */
@@ -413,6 +414,19 @@ static void comp_symbol(comp_t *c, lbmc_node n) {
 static void comp_args(comp_t *c, lbmc_node *e, unsigned int k) {
   if (k > MAX_ARGS) fail(c, LBMC_LIMIT, NULL);
   for (unsigned int i = 0; i < k; i ++) comp(c, e[i], false);
+}
+
+/* The VM puts the extra arguments in rest_slot. (rest-args n) is ix, as in
+   the evaluator; other argument counts are left to it. */
+static void comp_rest_args(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
+  if (c->rest_slot < 0 || k > 2) fail(c, LBMC_ENV_DEPENDENT, e[0]);
+  emit_slot_op(c, LBM_BC_GET_LOCAL, (unsigned int)c->rest_slot);
+  if (k == 2) {
+    comp(c, e[1], false);
+    emit2(c, LBM_BC_CALL_FUND, const_sym(c, "ix", 2, e[0]), 2);
+    adjust(c, -1);
+  }
+  finish(c, tail);
 }
 
 /* Call of a function known by name, with arguments e[1 .. k-1]. */
@@ -945,6 +959,7 @@ static void comp_list(comp_t *c, lbmc_node n, bool tail) {
       return;
     case LBMC_BUILTIN_APPFUN:
       if ((name_eq(name, len, "set") || name_eq(name, len, "setvar")) && try_set_quoted(c, e, k, tail)) return;
+      if (name_eq(name, len, "rest-args")) { comp_rest_args(c, e, k, tail); return; }
       if (env_dependent(name, len)) fail(c, LBMC_ENV_DEPENDENT, n);
       comp_named_call(c, LBM_BC_CALL_APPFUN, e[0], e, k, tail);
       return;
@@ -1108,6 +1123,17 @@ static bool deliver(comp_t *c, const lbmc_sink_t *sink, void *out,
   return sink->end_function(out, c->code, c->code_len);
 }
 
+static bool uses_rest_args(comp_t *c, lbmc_node n) {
+  if (is_sym(c, n, "rest-args")) return true;
+  lbmc_iter_t it;
+  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) return false;
+  lbmc_node e;
+  while (c->ast->list_next(c->fe, &it, &e)) {
+    if (uses_rest_args(c, e)) return true;
+  }
+  return false;
+}
+
 /* Compile a function with the given parameter list and body into
    c->code (header + instructions). Fails via longjmp. */
 static void compile_function_body(comp_t *c, lbmc_node params, lbmc_node body,
@@ -1125,6 +1151,8 @@ static void compile_function_body(comp_t *c, lbmc_node params, lbmc_node body,
     }
     bind_local(c, ps[i]);
   }
+  // The VM expects the list right after the parameters
+  c->rest_slot = uses_rest_args(c, body) ? (int)new_slot(c, at) : -1;
   if (ret) push_binding(c, "return", 6, BIND_RETURN);
 
   comp(c, body, true);
@@ -1136,7 +1164,7 @@ static void compile_function_body(comp_t *c, lbmc_node params, lbmc_node body,
   c->code[LBM_BC_HDR_VERSION]       = LBM_BC_FORMAT_VERSION;
   c->code[LBM_BC_HDR_NPARAMS]       = (uint8_t)np;
   c->code[LBM_BC_HDR_NLOCALS]       = (uint8_t)c->nlocals;
-  c->code[LBM_BC_HDR_FLAGS]         = 0;
+  c->code[LBM_BC_HDR_FLAGS]         = c->rest_slot >= 0 ? LBM_BC_FLAG_REST_ARGS : 0;
   c->code[LBM_BC_HDR_MAX_STACK]     = (uint8_t)(c->max_stack & 0xFF);
   c->code[LBM_BC_HDR_MAX_STACK + 1] = (uint8_t)(c->max_stack >> 8);
   size_t ilen = c->code_len - LBM_BC_HDR_SIZE;
