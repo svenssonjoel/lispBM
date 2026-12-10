@@ -115,6 +115,7 @@ typedef struct {
   int          max_stack;
   unsigned int rec;
   int          rest_slot;   /* local of the rest-args list, -1 if unused */
+  lbmc_node    fun_body;
 } comp_t;
 
 /* ------------------------------------------------------------------ */
@@ -526,9 +527,7 @@ static bool known_macro(const char *name, size_t len) {
 
 /* --- special forms --------------------------------------------------- */
 
-static void comp_quote(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
-  if (k != 2) fail(c, LBMC_SYNTAX, e[0]);
-  lbmc_node d = e[1];
+static void push_datum(comp_t *c, lbmc_node d) {
   switch (kind_of(c, d)) {
   case LBMC_NODE_SYMBOL: {
     size_t len;
@@ -552,6 +551,104 @@ static void comp_quote(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
   } break;
   default:
     emit_push_const(c, const_datum(c, d));
+  }
+}
+
+static void comp_quote(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
+  if (k != 2) fail(c, LBMC_SYNTAX, e[0]);
+  push_datum(c, e[1]);
+  finish(c, tail);
+}
+
+static bool sym_named(comp_t *c, lbmc_node n, const char *name, size_t len) {
+  if (kind_of(c, n) != LBMC_NODE_SYMBOL) return false;
+  size_t nlen;
+  const char *s = sym_name(c, n, &nlen);
+  return nlen == len && memcmp(s, name, len) == 0;
+}
+
+/* (setq name ..), (set 'name ..) or (setvar 'name ..) anywhere in n */
+static bool sets_name(comp_t *c, lbmc_node n, const char *name, size_t len) {
+  lbmc_iter_t it;
+  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) return false;
+  lbmc_node e[2];
+  unsigned int k = 0;
+  lbmc_node x;
+  while (c->ast->list_next(c->fe, &it, &x)) {
+    if (k < 2) e[k] = x;
+    k ++;
+    if (sets_name(c, x, name, len)) return true;
+  }
+  if (k < 2) return false;
+  lbmc_node target = e[1];
+  if (is_sym(c, e[0], "set") || is_sym(c, e[0], "setvar")) {
+    lbmc_node *q;
+    if (kind_of(c, target) != LBMC_NODE_LIST || list_elems(c, target, &q) != 2 ||
+        !is_sym(c, q[0], "quote")) return false;
+    target = q[1];
+  } else if (!is_sym(c, e[0], "setq")) {
+    return false;
+  }
+  return sym_named(c, target, name, len);
+}
+
+/* The locals that the lambda body n refers to, excluding its parameters.
+   The interpreter's closure shares them with the function, so they are only
+   copied when nothing sets them, and anything that can reach locals in other
+   ways is left to the interpreter. */
+static void find_captures(comp_t *c, lbmc_node n, lbmc_node params,
+                          binding_t ***caps, unsigned int *ncaps, unsigned int *cap) {
+  lbmc_iter_t it;
+  lbmc_node x;
+  if (kind_of(c, n) == LBMC_NODE_LIST && c->ast->list_begin(c->fe, n, &it)) {
+    while (c->ast->list_next(c->fe, &it, &x)) find_captures(c, x, params, caps, ncaps, cap);
+    return;
+  }
+  if (kind_of(c, n) != LBMC_NODE_SYMBOL) return;
+  size_t len;
+  const char *name = sym_name(c, n, &len);
+  if (env_dependent(name, len) || classify(c, name, len) == LBMC_SYM_MACRO) fail(c, LBMC_CLOSURE, n);
+  if (!c->ast->list_begin(c->fe, params, &it)) fail(c, LBMC_SYNTAX, params);
+  while (c->ast->list_next(c->fe, &it, &x)) {
+    if (sym_named(c, x, name, len)) return;
+  }
+  binding_t *b = lookup(c, name, len);
+  if (!b) return;
+  if (b->kind != BIND_LOCAL || sets_name(c, c->fun_body, name, len)) fail(c, LBMC_CLOSURE, n);
+  for (unsigned int i = 0; i < *ncaps; i ++) {
+    if ((*caps)[i] == b) return;
+  }
+  *caps = (binding_t**)grow(c, *caps, sizeof(binding_t*), *ncaps, cap, *ncaps + 1);
+  (*caps)[(*ncaps)++] = b;
+}
+
+/* (fn params body) -> (closure params body env), built as the interpreter
+   would, with env holding copies of the captured locals. */
+static void comp_lambda(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
+  if (k != 3) fail(c, LBMC_SYNTAX, e[0]);
+  binding_t **caps = NULL;
+  unsigned int ncaps = 0, cap = 0;
+  find_captures(c, e[2], e[1], &caps, &ncaps, &cap);
+  emit_push_const(c, const_sym(c, "closure", 7, e[0]));
+  push_datum(c, e[1]);
+  push_datum(c, e[2]);
+  for (unsigned int i = 0; i < ncaps; i ++) {
+    emit_push_const(c, const_sym(c, caps[i]->name, caps[i]->len, e[0]));
+    emit_slot_op(c, LBM_BC_GET_LOCAL, caps[i]->slot);
+    emit0(c, LBM_BC_CONS);
+    adjust(c, -1);
+  }
+  emit0(c, LBM_BC_PUSH_NIL);
+  adjust(c, 1);
+  for (unsigned int i = 0; i < ncaps; i ++) {
+    emit0(c, LBM_BC_CONS);
+    adjust(c, -1);
+  }
+  emit0(c, LBM_BC_PUSH_NIL);
+  adjust(c, 1);
+  for (unsigned int i = 0; i < 4; i ++) {
+    emit0(c, LBM_BC_CONS);
+    adjust(c, -1);
   }
   finish(c, tail);
 }
@@ -950,7 +1047,7 @@ static void comp_list(comp_t *c, lbmc_node n, bool tail) {
       if (name_eq(name, len, "setq"))   { comp_setq(c, e, k, tail); return; }
       if (name_eq(name, len, "define") || name_eq(name, len, "def")) { comp_define(c, e, k, tail); return; }
       if (name_eq(name, len, "loop"))   { comp_loop_form(c, e, k, tail); return; }
-      if (name_eq(name, len, "lambda") || name_eq(name, len, "fn")) fail(c, LBMC_CLOSURE, n);
+      if (name_eq(name, len, "lambda") || name_eq(name, len, "fn")) { comp_lambda(c, e, k, tail); return; }
       if (name_eq(name, len, "var")) fail(c, LBMC_SYNTAX, n);  /* var outside progn */
       fail(c, LBMC_UNSUPPORTED_FORM, n);
     case LBMC_BUILTIN_FUNDAMENTAL:
@@ -1153,6 +1250,7 @@ static void compile_function_body(comp_t *c, lbmc_node params, lbmc_node body,
   }
   // The VM expects the list right after the parameters
   c->rest_slot = uses_rest_args(c, body) ? (int)new_slot(c, at) : -1;
+  c->fun_body = body;
   if (ret) push_binding(c, "return", 6, BIND_RETURN);
 
   comp(c, body, true);
@@ -1239,7 +1337,7 @@ const char *lbmc_reason_str(lbmc_reason_t r) {
   case LBMC_OK:               return "compiled";
   case LBMC_NOT_A_FUNCTION:   return "not a function definition";
   case LBMC_UNSUPPORTED_FORM: return "unsupported special form";
-  case LBMC_CLOSURE:          return "lambda in function body";
+  case LBMC_CLOSURE:          return "lambda that sets or reaches locals";
   case LBMC_MACRO:            return "uses a macro";
   case LBMC_ENV_DEPENDENT:    return "uses eval/setvar/rest-args";
   case LBMC_ESCAPING_BREAK:   return "break/return used as a value";
