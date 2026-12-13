@@ -108,9 +108,10 @@
 
 #define BC_IS_CONTINUATION(x) (((x) & LBM_CONTINUATION_INTERNAL) == LBM_CONTINUATION_INTERNAL)
 
-/* Verifier limits: small stack buffer keeps C stack tiny (important for
-   2 KB ChibiOS eval_thread stack); larger chunks up to BC_VERIFY_MAX_CODE
-   temporarily use lbm_malloc. */
+/* Verifier limits: chunks up to BC_VERIFY_STACK_BUF bytes are verified in
+   static buffers, which keeps them off the 2 KB ChibiOS eval_thread stack
+   (only the evaluator thread verifies); larger chunks up to
+   BC_VERIFY_MAX_CODE temporarily use lbm_malloc. */
 #define BC_VERIFY_STACK_BUF 256u
 #define BC_VERIFY_MAX_CODE  4096u
 #define BC_VERIFY_MAX_DEPTH 115
@@ -985,7 +986,7 @@ static BC_NOINLINE BC_OPT_SIZE bool verify_chunk(bc_chunk_t *c, const bc_site_t 
   uint32_t clen = c->code_len;
   if (clen == 0 || clen > BC_VERIFY_MAX_CODE) return false;
 
-  int8_t stack_buf[BC_VERIFY_STACK_BUF];
+  static int8_t stack_buf[BC_VERIFY_STACK_BUF];
   int8_t *depth = stack_buf;
   bool heap_buf = false;
   if (clen > BC_VERIFY_STACK_BUF) {
@@ -1070,7 +1071,7 @@ static BC_NOINLINE BC_OPT_SIZE bool verify_chunk(bc_chunk_t *c, const bc_site_t 
     pc += len;
   }
 
-  int8_t tfloor_buf[64];
+  static int8_t tfloor_buf[64];
   int8_t *tfloor = NULL;
   bool heap_tfloor = false;
   if (ok && has_trap) {
@@ -1087,7 +1088,7 @@ static BC_NOINLINE BC_OPT_SIZE bool verify_chunk(bc_chunk_t *c, const bc_site_t 
     }
   }
 
-  uint16_t wl[BC_VERIFY_WL_CAP];
+  static uint16_t wl[BC_VERIFY_WL_CAP];
   uint32_t wl_top = 0;
   int max_d = 0;
 
