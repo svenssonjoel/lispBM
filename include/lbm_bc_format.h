@@ -23,16 +23,19 @@
  * by the bytecode VM (src/eval_bc.c), the compiler library
  * (utils/lbmc) and tools such as disassemblers.
  *
- * A compiled function is the LispBM value
+ * A compiled function is an opaque, immutable bytecode object
+ * (LBM_TYPE_BYTECODE), created by
  *
- *     (bytecode <code-bytearray> <consts-lisparray>)
- *     (bytecode <code-bytearray> <consts-lisparray> <offset>)
+ *     (bytecode <code-bytearray> <consts-lisparray-or-nil>)
+ *     (bytecode <code-bytearray> <consts-lisparray-or-nil> <offset>)
  *
  * Without an offset the whole bytearray is one chunk (header followed
  * by instructions). With an offset, the chunk header starts at that
  * byte offset and LBM_BC_HDR_CODE_LEN gives the number of instruction
  * bytes, so many chunks can share one bytearray (e.g. a .lbc file
- * loaded with import, see LBM_BC_FILE_*).
+ * loaded with import, see LBM_BC_FILE_*). The code and constants are
+ * copied into the object, except that code in a constant bytearray is
+ * referred to in place.
  *
  * Rules that keep bytecode portable across boots, images and flash:
  *

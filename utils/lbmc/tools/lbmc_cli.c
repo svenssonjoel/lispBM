@@ -22,7 +22,7 @@
   parser (no LispBM runtime involved) and writes the program back out
   with every compilable function definition replaced by
 
-      (define name (bytecode [ ...code bytes... ] [| ...constants... |]))
+      (define name (bytecode [ ...code bytes... ] [| ...constants... |] 0))
 
   Forms that are not compiled are copied verbatim from the source.
 
@@ -34,11 +34,11 @@
     -o base     split output: base.lisp (Lisp) + base.lbc (binary code).
                 The Lisp file imports the binary and refers to chunks in it:
                   (import "base.lbc" 'base-bc)
-                  (define f (list 'bytecode base-bc [| consts |] offset))
+                  (define f (bytecode base-bc [| consts |] offset))
     -i path     path used in the import form (default: base.lbc)
     -s sym      symbol the binary is bound to (default: <basename>-bc)
     -t bytes    in split mode, keep functions whose code is at most this
-                many bytes inline as (bytecode [...] ...) literals
+                many bytes inline as (bytecode [...] ...) calls
                 (default 0: everything goes to the .lbc file)
 
   The parser handles the subset needed for testing: lists, {} blocks,
@@ -387,13 +387,12 @@ static void print_consts(sink_t *s) {
 static bool sk_end(void *o, const uint8_t *code, size_t len) {
   sink_t *s = (sink_t*)o;
   if (s->lbc && len > s->inline_max) {
-    /* The bytecode object must hold the imported array itself, so it is
-       built with list rather than written as a (self-evaluating)
-       (bytecode ...) literal. */
+    /* The chunk is a slice of the imported array. When the array is
+       constant, the bytecode object borrows its code from it. */
     size_t offset = s->lbc_pos;
     if (fwrite(code, 1, len, s->lbc) != len) return false;
     s->lbc_pos += len;
-    fprintf(s->out, "(define %s (list 'bytecode %s ", s->name, s->code_sym);
+    fprintf(s->out, "(define %s (bytecode %s ", s->name, s->code_sym);
     print_consts(s);
     fprintf(s->out, " %lu))\n", (unsigned long)offset);
   } else {
