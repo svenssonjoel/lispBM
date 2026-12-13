@@ -983,6 +983,10 @@ static BC_NOINLINE BC_OPT_SIZE bool verify_chunk(bc_chunk_t *c, const bc_site_t 
      defrag pool is collected; run them in bc_run_checked which reloads
      across every GC epoch. */
   if (c->flags & BC_FLAG_IS_DEFRAG) return false;
+#ifdef LBM_BC_FORCE_CHECKED
+  /* Test builds: run all bytecode in bc_run_checked. */
+  return false;
+#endif
   uint32_t clen = c->code_len;
   if (clen == 0 || clen > BC_VERIFY_MAX_CODE) return false;
 
