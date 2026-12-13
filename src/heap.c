@@ -151,32 +151,38 @@ lbm_value lbm_set_i32(lbm_value v, int32_t x) {
 #endif
 }
 
+/* Union bitcasts: with -fno-builtin-memcpy (ESP-IDF on Xtensa) a 4-byte
+   memcpy is a library call. */
+static inline uint32_t heap_f32_to_bits(float x) {
+  union { float f; uint32_t u; } v;
+  v.f = x;
+  return v.u;
+}
+
+static inline float heap_bits_to_f32(uint32_t u) {
+  union { uint32_t u; float f; } v;
+  v.u = u;
+  return v.f;
+}
+
 lbm_value lbm_set_float(lbm_value v, float x) {
 #ifndef LBM64
-  lbm_uint t;
-  memcpy(&t, &x, sizeof(lbm_float));
-  lbm_ref_cell(v)->car = t;
+  lbm_ref_cell(v)->car = (lbm_uint)heap_f32_to_bits(x);
   return v;
 #else
   (void) v;
-  lbm_uint t = 0;
-  memcpy(&t, &x, sizeof(float));
-  return (((lbm_uint)t) << LBM_VAL_SHIFT) | LBM_TYPE_FLOAT;
+  return (((lbm_uint)heap_f32_to_bits(x)) << LBM_VAL_SHIFT) | LBM_TYPE_FLOAT;
 #endif
 }
 // ////////////////////////////////////////////////////////////
 
 lbm_value lbm_enc_float(float x) {
 #ifndef LBM64
-  lbm_uint t;
-  memcpy(&t, &x, sizeof(lbm_float));
-  lbm_value f = lbm_cons(t, ENC_SYM_RAW_F_TYPE);
+  lbm_value f = lbm_cons((lbm_uint)heap_f32_to_bits(x), ENC_SYM_RAW_F_TYPE);
   if (lbm_type_of(f) == LBM_TYPE_SYMBOL) return f;
   return lbm_set_ptr_type(f, LBM_TYPE_FLOAT);
 #else
-  lbm_uint t = 0;
-  memcpy(&t, &x, sizeof(float));
-  return (((lbm_uint)t) << LBM_VAL_SHIFT) | LBM_TYPE_FLOAT;
+  return (((lbm_uint)heap_f32_to_bits(x)) << LBM_VAL_SHIFT) | LBM_TYPE_FLOAT;
 #endif
 }
 
@@ -235,15 +241,9 @@ lbm_value lbm_enc_double(double x) {
 
 float lbm_dec_float(lbm_value x) {
 #ifndef LBM64
-  float f_tmp;
-  lbm_uint tmp = lbm_car(x);
-  memcpy(&f_tmp, &tmp, sizeof(float));
-  return f_tmp;
+  return heap_bits_to_f32((uint32_t)lbm_car(x));
 #else
-  uint32_t tmp = (uint32_t)(x >> LBM_VAL_SHIFT);
-  float f_tmp;
-  memcpy(&f_tmp, &tmp, sizeof(float));
-  return f_tmp;
+  return heap_bits_to_f32((uint32_t)(x >> LBM_VAL_SHIFT));
 #endif
 }
 

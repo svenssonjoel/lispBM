@@ -483,11 +483,22 @@ BC_ALWAYS_INLINE uint32_t bc_dec_f32_bits(lbm_value v) {
 #endif
 }
 
+/* Union bitcasts: with -fno-builtin-memcpy (ESP-IDF on Xtensa) a 4-byte
+   memcpy is a library call. */
+BC_ALWAYS_INLINE float bc_bits_to_f32(uint32_t bits) {
+  union { uint32_t u; float f; } v;
+  v.u = bits;
+  return v.f;
+}
+
+BC_ALWAYS_INLINE uint32_t bc_f32_to_bits(float f) {
+  union { float f; uint32_t u; } v;
+  v.f = f;
+  return v.u;
+}
+
 BC_ALWAYS_INLINE float bc_dec_f32(lbm_value v) {
-  float f;
-  uint32_t bits = bc_dec_f32_bits(v);
-  memcpy(&f, &bits, sizeof(float));
-  return f;
+  return bc_bits_to_f32(bc_dec_f32_bits(v));
 }
 
 static BC_NOINLINE BC_OPT_SIZE lbm_value bc_enc_f32_fast(eval_context_t *ctx,
@@ -496,8 +507,7 @@ static BC_NOINLINE BC_OPT_SIZE lbm_value bc_enc_f32_fast(eval_context_t *ctx,
 #ifndef LBM_ALWAYS_GC
   lbm_value cell = lbm_heap_state.freelist;
   if (BC_LIKELY(cell != ENC_SYM_NIL)) {
-    uint32_t bits;
-    memcpy(&bits, &f, sizeof(bits));
+    uint32_t bits = bc_f32_to_bits(f);
     lbm_cons_t *p = &lbm_heap_state.heap[lbm_dec_ptr(cell)];
     lbm_heap_state.freelist = p->cdr;
     lbm_heap_state.num_free--;
@@ -519,8 +529,7 @@ static BC_NOINLINE BC_OPT_SIZE lbm_value bc_enc_f32_fast(eval_context_t *ctx,
   return r;
 #else
   (void)ctx; (void)sp;
-  uint32_t bits;
-  memcpy(&bits, &f, sizeof(bits));
+  uint32_t bits = bc_f32_to_bits(f);
   return ((lbm_uint)bits << LBM_VAL_SHIFT) | LBM_TYPE_FLOAT;
 #endif
 }
@@ -1523,30 +1532,56 @@ static BC_COLD BC_OPT_SIZE void bc_call_appfun_op(eval_context_t *ctx, lbm_value
   lbm_eval_apply_fun(SYMBOL_IX(lbm_dec_sym(sym)), sp - argc, argc, ctx);
 }
 
-/* Fast big-endian unaligned buffer helpers (compile to REV16/REV on Cortex-M4). */
+/* Big-endian unaligned buffer helpers. memcpy + bswap where unaligned loads
+   and byte swaps are cheap (Cortex-M REV, x86 BSWAP, RISC-V Zbb with fast
+   misaligned access). Not on Xtensa, where ESP-IDF builds with
+   -fno-builtin-memcpy, or on other RISC-V, where bswap is a libcall and the
+   unaligned load may be a stack bounce. */
+#if defined(__GNUC__) && defined(__BYTE_ORDER__) && \
+    (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#if !defined(__XTENSA__) && \
+    (!defined(__riscv) || (defined(__riscv_zbb) && defined(__riscv_misaligned_fast)))
+#define BC_USE_BSWAP_MEMCPY 1
+#else
+/* Hide d after the first load so GCC does not merge the bytes into a
+   little-endian load followed by a software byte swap. */
+#define BC_BYTE_BARRIER(d) __asm__ ("" : "+r"(d))
+#endif
+#endif
+#ifndef BC_USE_BSWAP_MEMCPY
+#define BC_USE_BSWAP_MEMCPY 0
+#endif
+#ifndef BC_BYTE_BARRIER
+#define BC_BYTE_BARRIER(d) ((void)0)
+#endif
+
 static inline uint16_t bc_rd_u16_be(const uint8_t *d) {
-#if defined(__GNUC__) && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#if BC_USE_BSWAP_MEMCPY
   uint16_t u;
   memcpy(&u, d, sizeof(u));
   return __builtin_bswap16(u);
 #else
-  return (uint16_t)(((uint16_t)d[0] << 8) | d[1]);
+  uint32_t b0 = d[0];
+  BC_BYTE_BARRIER(d);
+  return (uint16_t)((b0 << 8) | d[1]);
 #endif
 }
 
 static inline uint32_t bc_rd_u32_be(const uint8_t *d) {
-#if defined(__GNUC__) && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#if BC_USE_BSWAP_MEMCPY
   uint32_t u;
   memcpy(&u, d, sizeof(u));
   return __builtin_bswap32(u);
 #else
-  return ((uint32_t)d[0] << 24) | ((uint32_t)d[1] << 16) |
-         ((uint32_t)d[2] << 8)  | (uint32_t)d[3];
+  uint32_t b0 = d[0];
+  BC_BYTE_BARRIER(d);
+  return (b0 << 24) | ((uint32_t)d[1] << 16) |
+         ((uint32_t)d[2] << 8) | (uint32_t)d[3];
 #endif
 }
 
 static inline void bc_wr_u16_be(uint8_t *d, uint16_t v) {
-#if defined(__GNUC__) && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#if BC_USE_BSWAP_MEMCPY
   uint16_t u = __builtin_bswap16(v);
   memcpy(d, &u, sizeof(u));
 #else
@@ -1556,7 +1591,7 @@ static inline void bc_wr_u16_be(uint8_t *d, uint16_t v) {
 }
 
 static inline void bc_wr_u32_be(uint8_t *d, uint32_t v) {
-#if defined(__GNUC__) && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#if BC_USE_BSWAP_MEMCPY
   uint32_t u = __builtin_bswap32(v);
   memcpy(d, &u, sizeof(u));
 #else
@@ -1570,9 +1605,7 @@ static inline void bc_wr_u32_be(uint8_t *d, uint32_t v) {
 /* Out-of-line f32 buffer ops & f32 box copy helper. */
 #ifndef LBM64
 static BC_COLD BC_OPT_SIZE void bc_bufget_f32_gc(eval_context_t *ctx, lbm_value *sp, uint32_t bits) {
-  float x;
-  memcpy(&x, &bits, sizeof(x));
-  sp[-2] = bc_enc_f32_fast(ctx, sp, x);
+  sp[-2] = bc_enc_f32_fast(ctx, sp, bc_bits_to_f32(bits));
 }
 
 /* FBOX_LOCAL / FCOPY_LOCAL: replace the f32 in *dp (rooted there) by a fresh
@@ -1611,8 +1644,7 @@ static BC_NOINLINE BC_OPT_SIZE int bc_bufset_f32_try(const lbm_value *a) {
       if (BC_LIKELY(BC_IS_F32(val))) {
         bits = bc_dec_f32_bits(val);
       } else if (BC_IS_I(val)) {
-        float fx = (float)lbm_dec_i(val);
-        memcpy(&bits, &fx, sizeof(bits));
+        bits = bc_f32_to_bits((float)lbm_dec_i(val));
       } else {
         return 0;
       }
@@ -2107,14 +2139,10 @@ do_next:
 #ifndef LBM64
       if (BC_LIKELY(BC_IS_RAM_F32(dv) && BC_BOTH_F32(k1, k2))) {
         uint32_t d_ix = lbm_dec_ptr(dv);
-        float fd;
-        uint32_t bd = (uint32_t)heap_ram[d_ix].car;
-        memcpy(&fd, &bd, sizeof(float));
+        float fd = bc_bits_to_f32((uint32_t)heap_ram[d_ix].car);
         float prod = fd * bc_dec_f32(k1);
         float res  = prod + bc_dec_f32(k2);
-        uint32_t bres;
-        memcpy(&bres, &res, sizeof(uint32_t));
-        heap_ram[d_ix].car = bres;
+        heap_ram[d_ix].car = bc_f32_to_bits(res);
         NEXT_ADV(3);
       }
 #else
@@ -2135,14 +2163,10 @@ do_next:
 #ifndef LBM64
       if (BC_LIKELY(BC_IS_RAM_F32(dv) && BC_BOTH_F32(a, b))) {
         uint32_t d_ix = lbm_dec_ptr(dv);
-        float fd;
-        uint32_t bd = (uint32_t)heap_ram[d_ix].car;
-        memcpy(&fd, &bd, sizeof(float));
+        float fd = bc_bits_to_f32((uint32_t)heap_ram[d_ix].car);
         float prod = bc_dec_f32(a) * bc_dec_f32(b);
         float res  = fd + prod;
-        uint32_t bres;
-        memcpy(&bres, &res, sizeof(uint32_t));
-        heap_ram[d_ix].car = bres;
+        heap_ram[d_ix].car = bc_f32_to_bits(res);
         NEXT_ADV(1);
       }
 #else
