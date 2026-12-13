@@ -328,14 +328,22 @@ static void emit_slot_op(comp_t *c, lbm_bc_op_t op, unsigned int slot) {
 /* ------------------------------------------------------------------ */
 /* Constants                                                          */
 
+/* Same type and the same bits. Only the bytes of the type are compared:
+   an f32 sets just v.f, and the rest of the union is whatever the front
+   end left there. Bits rather than ==, so that -0.0 and 0.0 stay apart. */
+static bool num_eq(const lbmc_number_t *x, const lbmc_number_t *y) {
+  if (x->type != y->type) return false;
+  if (x->type == LBMC_NUM_F32) return memcmp(&x->v.f, &y->v.f, sizeof(x->v.f)) == 0;
+  return memcmp(&x->v, &y->v, sizeof(x->v)) == 0;
+}
+
 static unsigned int add_const(comp_t *c, const_t *k, lbmc_node at) {
   for (unsigned int i = 0; i < c->nconsts; i ++) {
     const_t *e = &c->consts[i];
     if (e->kind != k->kind) continue;
     if (k->kind == CONST_SYM && e->len == k->len &&
         memcmp(e->name, k->name, k->len) == 0) return i;
-    if (k->kind == CONST_NUM && e->num.type == k->num.type &&
-        memcmp(&e->num.v, &k->num.v, sizeof(k->num.v)) == 0) return i;
+    if (k->kind == CONST_NUM && num_eq(&e->num, &k->num)) return i;
   }
   if (c->nconsts >= MAX_CONSTS) fail(c, LBMC_LIMIT, at);
   c->consts = (const_t*)grow(c, c->consts, sizeof(const_t), c->nconsts,
