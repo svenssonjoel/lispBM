@@ -16,9 +16,8 @@
 */
 
 /*
-  lbmc compiler core. See lbmc.h for the API and
-  bc_compile/OPCODES.md for the instruction set and compilation
-  patterns.
+  lbmc compiler core. See lbmc.h for the API and lbm_bc_format.h for
+  the bytecode format and the instruction set.
 
   Error handling: any failure longjmps back to lbmc_compile_toplevel,
   which releases the arena and reports the reason. No memory is held
