@@ -38,13 +38,16 @@
 })
 
 ; Runs in a thread of its own, as the continuation does not return to
-; the caller of run.
-(defun scenario (top callee ret) {
+; the caller of run. Created with eval so that it stays interpreted when
+; this file is compiled with lbmc (run_compiled_tests.sh): compiled, cnt
+; would be on the stack, and running the continuation would set it back
+; to 0 and forge again forever.
+(define scenario (eval '(lambda (top callee ret) {
   (var cnt 0)
   (var r (top 1))
   (setq cnt (+ cnt 1))
   (if (= cnt 1) (if (forge kk callee ret) (kk 5) 'not-forged) r)
-})
+})))
 
 (defun run (top callee ret) {
   (spawn-trap scenario top callee ret)

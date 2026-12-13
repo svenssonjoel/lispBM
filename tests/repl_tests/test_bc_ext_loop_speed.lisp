@@ -1,3 +1,4 @@
+; repl-args: -M 32768
 ; An extension that is registered pure does not make a loop in RAM
 ; check its bytecode again after each call: the loop runs about as fast
 ; as the same loop in flash, which is never checked again.
@@ -14,7 +15,7 @@
 })
 (define st-loop (bc-compile st-loop))
 (define ram-loop st-loop)
-(define flash-loop (list 'bytecode (ix st-loop 1) (ix st-loop 2)))
+(define flash-loop (list 'bytecode (ix st-loop 1) (ix st-loop 2) (ix st-loop 3)))
 (move-to-flash flash-loop)
 
 (defun best (f) {
