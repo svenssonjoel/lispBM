@@ -1,5 +1,6 @@
 /*
     Copyright 2026 Joel Svensson        svenssonjoel@yahoo.se
+    Copyright 2026 Jeff Friesen
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -3578,7 +3579,12 @@ static BC_NOINLINE BC_OPT_SIZE void bc_run_checked_loop(bc_chk_t *s) {
       lbm_uint ix = (op == LBM_BC_BNOT) ? SYMBOL_IX(SYM_BITWISE_NOT)
                   : (op == LBM_BC_CAR)  ? SYMBOL_IX(SYM_CAR) : SYMBOL_IX(SYM_CDR);
       chk_need(s, 1u);
-      s->sp[-1] = bc_unop_fund_slow(ctx, s->sp, ix);
+      lbm_value v = s->sp[-1];
+      if (op != LBM_BC_BNOT && lbm_is_cons(v)) {
+        s->sp[-1] = (op == LBM_BC_CAR) ? lbm_car(v) : lbm_cdr(v);
+      } else {
+        s->sp[-1] = bc_unop_fund_slow(ctx, s->sp, ix);
+      }
     } continue;
     case LBM_BC_NOT:  chk_need(s, 1u); s->sp[-1] = BC_BOOL(lbm_is_symbol_nil(s->sp[-1])); continue;
     case LBM_BC_CONS: chk_need(s, 2u); s->sp[-2] = bc_cons_slow(ctx, s->sp); s->sp--; continue;
