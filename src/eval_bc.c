@@ -996,7 +996,7 @@ BC_OPT_SIZE lbm_value lbm_bc_alloc(const uint8_t *chunk, lbm_uint avail, bool ha
                                    bool is_const, lbm_uint nconsts) {
   if (avail < LBM_BC_HDR_SIZE) return ENC_SYM_EERROR;
   uint8_t ver = chunk[LBM_BC_HDR_VERSION];
-  if (ver != LBM_BC_FORMAT_VERSION && ver != 7u) return ENC_SYM_EERROR;
+  if (ver < 7u || ver > LBM_BC_FORMAT_VERSION) return ENC_SYM_EERROR;
   uint8_t nparams = chunk[LBM_BC_HDR_NPARAMS];
   uint8_t nlocals = chunk[LBM_BC_HDR_NLOCALS];
   if (nlocals < nparams) return ENC_SYM_EERROR;

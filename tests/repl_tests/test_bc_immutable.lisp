@@ -9,10 +9,13 @@
 ; --- 1. Construction, type-of, print, identity, opacity, immutability ---
 
 ; (fn (x) (+ x k0)) -> LOAD_LOCAL 0, PUSH_CONST 0, ADD, RETURN
+; The bytecode objects here are made with def: run_compiled_tests.sh --const
+; puts each (define x (bytecode ...)) in a const block, so they would be in
+; flash and not in RAM as the test expects.
 (define src-code [8 1 1 0 2 0 6 0 16 0 4 0 64 55])
 (define src-consts [| 10 |])
-(define f1 (bytecode src-code src-consts))
-(define f2 (bytecode src-code src-consts))
+(def f1 (bytecode src-code src-consts))
+(def f2 (bytecode src-code src-consts))
 
 ; Mutating source arrays after construction does not affect f1.
 (bufset-u8 src-code 8 255)
@@ -37,7 +40,7 @@
 
 ; Zero-constant bytecode: (fn () 42)
 (define zero-code [8 0 0 0 1 0 3 0 3 42 55])
-(define f0 (bytecode zero-code nil))
+(def f0 (bytecode zero-code nil))
 (define ok-zero
   (and (eq (type-of f0) 'type-bytecode)
        (= (f0) 42)))
@@ -65,7 +68,7 @@
 (define f1-rt (unflatten (flatten f1)))
 ; Bytecode with nested bytecode, list, float, and string in its constants
 (define nested-code [8 1 1 0 3 0 10 0 4 0 16 0 53 1 4 1 78 55]) ; (cons (k0 x) k1)
-(define fnested (bytecode nested-code (array f1 (list 1.5 "hi"))))
+(def fnested (bytecode nested-code (array f1 (list 1.5 "hi"))))
 (define fnested-rt (unflatten (flatten fnested)))
 
 ; Untrusted unflatten must reject S_CONSTANT_REF (0x10) and S_BYTECODE_REF (0x11 0x01)
@@ -95,15 +98,15 @@
 ; Borrowed code from constant bytearray (offset slice)
 (define const-blob [8 0 0 0 1 0 3 0 3 77 55])
 (move-to-flash const-blob)
-(define fborrow (bytecode const-blob nil 0))
+(def fborrow (bytecode const-blob nil 0))
 (define fborrow-fl fborrow)
 (move-to-flash fborrow-fl)
 
 ; move-to-flash must reject bytecode holding a defrag pool or defrag array
 (define dm (dm-create 128))
 (define dm-arr (bufcreate dm 16))
-(define f-dm     (bytecode [8 0 0 0 1 0 3 0 4 0 55] (array dm)))
-(define f-dm-arr (bytecode [8 0 0 0 1 0 3 0 4 0 55] (array dm-arr)))
+(def f-dm     (bytecode [8 0 0 0 1 0 3 0 4 0 55] (array dm)))
+(def f-dm-arr (bytecode [8 0 0 0 1 0 3 0 4 0 55] (array dm-arr)))
 
 (define ok-flash
   (and (constant? fm0) (eq (type-of fm0) 'type-bytecode) (= (fm0) 42)

@@ -55,7 +55,10 @@
 
 #include <stdint.h>
 
-#define LBM_BC_FORMAT_VERSION    8
+/* 9: bytecode is an immutable type made with (bytecode code consts [offset]),
+   no longer a (bytecode code consts offset) list. Code is unchanged from
+   8, so 7 and 8 chunks are still accepted. */
+#define LBM_BC_FORMAT_VERSION    9
 
 /* Chunk header, at the start of the code bytearray. */
 #define LBM_BC_HDR_VERSION       0  /* u8  */
