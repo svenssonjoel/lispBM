@@ -659,9 +659,13 @@ static bool sym_named(comp_t *c, lbmc_node n, const char *name, size_t len) {
 static bool sets_name(comp_t *c, lbmc_node n, const char *name, size_t len) {
   if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
   lbmc_iter_t it;
-  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) {
+  if (kind_of(c, n) != LBMC_NODE_LIST) {
     c->rec --;
     return false;
+  }
+  if (!c->ast->list_begin(c->fe, n, &it)) {
+    c->rec --;
+    return true;
   }
   lbmc_node e[2];
   unsigned int k = 0;
@@ -730,7 +734,8 @@ static void find_captures(comp_t *c, lbmc_node n, lbmc_node params,
   if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
   lbmc_iter_t it;
   lbmc_node x;
-  if (kind_of(c, n) == LBMC_NODE_LIST && c->ast->list_begin(c->fe, n, &it)) {
+  if (kind_of(c, n) == LBMC_NODE_LIST) {
+    if (!c->ast->list_begin(c->fe, n, &it)) fail(c, LBMC_CLOSURE, n);
     while (c->ast->list_next(c->fe, &it, &x)) find_captures(c, x, params, caps, ncaps, cap);
     c->rec --;
     return;
@@ -828,9 +833,13 @@ static bool has_unsafe_var_mutation(comp_t *c, lbmc_node n, const char *name, si
   if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
   if (sets_name(c, n, name, len)) { c->rec --; return true; }
   lbmc_iter_t it;
-  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) {
+  if (kind_of(c, n) != LBMC_NODE_LIST) {
     c->rec --;
     return false;
+  }
+  if (!c->ast->list_begin(c->fe, n, &it)) {
+    c->rec --;
+    return true;
   }
   lbmc_node x;
   bool first = true;
@@ -1934,9 +1943,13 @@ static bool quotes_name(comp_t *c, lbmc_node n, const char *name, size_t len, bo
   if (quoted && sym_named(c, n, name, len)) return true;
   if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
   lbmc_iter_t it;
-  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) {
+  if (kind_of(c, n) != LBMC_NODE_LIST) {
     c->rec --;
     return false;
+  }
+  if (!c->ast->list_begin(c->fe, n, &it)) {
+    c->rec --;
+    return quoted;
   }
   lbmc_node x;
   bool first = true;
