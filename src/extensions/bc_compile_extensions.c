@@ -206,8 +206,12 @@ static bool hs_number(void *o, const lbmc_number_t *n) {
 
 static bool hs_symbol(void *o, const char *name, size_t len) {
   heap_sink_t *s = (heap_sink_t*)o;
+  char buf[257];
+  if (len == 0 || len >= sizeof(buf)) return false;
+  memcpy(buf, name, len);
+  buf[len] = 0;
   lbm_uint id;
-  if (!lookup_symbol(name, len, &id)) return false; /* names come from existing symbols */
+  if (!lbm_add_symbol(buf, &id)) return false;
   return add_const(s, lbm_enc_sym(id));
 }
 
