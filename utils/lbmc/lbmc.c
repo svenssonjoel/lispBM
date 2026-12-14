@@ -27,10 +27,10 @@
   callee needs: the callbacks themselves never call back into lbmc.
 
   Value stack accounting: c->depth tracks the operand stack height at
-  every point of the generated code; c->max_stack is the bound written
-  into the chunk header. Calls that may hand control to the evaluator
-  (apply-funs, globals, generic calls) temporarily need room for an
-  exit record and a function slot; this is included in the bound.
+  every point of the generated code. The bound written into the chunk
+  header is the one lbm_bc_verify_depths computes, which includes the
+  exit records and function slots of calls that may hand control to
+  the evaluator.
 */
 
 #include <string.h>
@@ -44,7 +44,6 @@
 #define MAX_CONSTS        256    /* u8 constant operands in v1 */
 #define MAX_ARGS          255
 #define MAX_CODE          65535
-#define CALL_EXIT_EXTRA   5      /* exit record (4) + function slot */
 #define TRAP_RECORD       7      /* exit record (4) + the evaluator's trap record (3) */
 
 /* ------------------------------------------------------------------ */
@@ -127,7 +126,6 @@ typedef struct {
 
   unsigned int nlocals;
   int          depth;
-  int          max_stack;
   unsigned int ntrap;
   unsigned int rec;
   int          rest_slot;   /* local of the rest-args list, -1 if unused */
@@ -342,12 +340,6 @@ static void emit(comp_t *c, unsigned int op, int32_t a, int32_t b, int32_t cc) {
 
 static void adjust(comp_t *c, int delta) {
   c->depth += delta;
-  if (c->depth > c->max_stack) c->max_stack = c->depth;
-}
-
-/* Reserve transient stack room (e.g. for exit records) at this point. */
-static void transient(comp_t *c, int extra) {
-  if (c->depth + extra > c->max_stack) c->max_stack = c->depth + extra;
 }
 
 /* Labels are entries in the instruction list. Jumps refer to label
@@ -537,7 +529,6 @@ static void comp_named_call(comp_t *c, lbm_bc_op_t op, lbmc_node head,
   unsigned int argc = k - 1;
   comp_args(c, e + 1, argc);
   if (op == LBM_BC_CALL_GLOBAL && tail) op = LBM_BC_TAIL_CALL_GLOBAL;
-  if (op != LBM_BC_CALL_FUND && op != LBM_BC_CALL_EXT) transient(c, CALL_EXIT_EXTRA);
   emit2(c, op, ci, argc);
   adjust(c, 1 - (int)argc);
   if (op == LBM_BC_TAIL_CALL_GLOBAL) {
@@ -552,7 +543,6 @@ static void comp_generic_call(comp_t *c, lbmc_node *e, unsigned int k, bool tail
   comp(c, e[0], false);
   unsigned int argc = k - 1;
   comp_args(c, e + 1, argc);
-  transient(c, CALL_EXIT_EXTRA);
   emit1(c, tail ? LBM_BC_TAIL_CALL : LBM_BC_CALL, argc);
   adjust(c, -(int)argc);
   if (tail) adjust(c, -1); /* control does not continue here */
@@ -843,7 +833,6 @@ static void comp_loopwhile_thd(comp_t *c, lbmc_node *e, unsigned int k, bool tai
     adjust(c, -1);
   }
   close_lambda(c, caps, ncaps, e[0]);
-  transient(c, CALL_EXIT_EXTRA);
   emit2(c, LBM_BC_CALL_APPFUN, const_sym(c, "spawn", 5, e[0]), argc + 1);
   adjust(c, -(int)argc);
   finish(c, tail);
@@ -1213,7 +1202,6 @@ static void comp_pattern_local(comp_t *c, lbmc_node p, unsigned int v, size_t mi
     if (n0 >= 2 && is_sym(c, p0[0], "?") && n2 >= 2 && is_sym(c, p2[0], "?")) {
       unsigned int hs = bind_local(c, p0[1]);
       unsigned int ts = bind_local(c, p2[1]);
-      transient(c, 4);
       emit4(c, LBM_BC_UNCONS_JMP, (int32_t)v, (int32_t)hs, (int32_t)ts, (int32_t)miss);
       return;
     }
@@ -1346,7 +1334,6 @@ static void comp_recv(comp_t *c, lbmc_node *e, unsigned int k, bool tail, bool t
     emit0(c, LBM_BC_CONS);
     adjust(c, -2);
   }
-  transient(c, CALL_EXIT_EXTRA);
   emit2(c, LBM_BC_CALL_APPFUN, const_sym(c, "eval", 4, e[0]), 2);
   adjust(c, -1);
 
@@ -1455,7 +1442,6 @@ static void fill_pattern(comp_t *c, lbmc_node pat) {
   for (unsigned int i = 0; i < n; i ++) {
     /* Interpreter requires a cons cell at each pattern element; car/cdr
        raise type_error on non-lists, so reject nil explicitly. */
-    transient(c, 4);
     size_t ok = emit_jump(c, LBM_BC_JMP_NNIL_KEEP);
     adjust(c, -1);
     emit1(c, LBM_BC_PUSH_I8, 0);
@@ -2214,7 +2200,6 @@ static void comp_loopfor(comp_t *c, lbmc_node *e, unsigned int k, bool tail, boo
         if ((is_lt || is_le) && match_counted_rhs(c, ce[2], is_le, &jn_op, &step_op, &rhs_arg)) {
           int step = is_sub ? -delta : delta;
           size_t jf = c->nlabels++;
-          transient(c, 4);
           emit(c, jn_op, (int32_t)it, rhs_arg, (int32_t)jf);
           size_t body_lbl = here(c);
           if (!l->void_loop) {
@@ -2223,7 +2208,6 @@ static void comp_loopfor(comp_t *c, lbmc_node *e, unsigned int k, bool tail, boo
           }
           if (void_ctx) comp_void(c, e[5]);
           else          comp(c, e[5], false);
-          transient(c, 4);
           emit4(c, step_op, (int32_t)it, (int32_t)step, rhs_arg, (int32_t)body_lbl);
           loop_end(c, l, jf, mark, tail);
           return;
@@ -2239,7 +2223,6 @@ static void comp_loopfor(comp_t *c, lbmc_node *e, unsigned int k, bool tail, boo
     }
     if (void_ctx) comp_void(c, e[5]);
     else          comp(c, e[5], false);
-    transient(c, 2);
     emit(c, is_sub ? LBM_BC_SUBI_LOCAL : LBM_BC_ADDI_LOCAL, (int32_t)it, (int32_t)it, (int32_t)delta);
     emit_jump_back(c, LBM_BC_JMP, top);
     loop_end(c, l, jf, mark, tail);
@@ -2265,7 +2248,6 @@ static void comp_loopfor(comp_t *c, lbmc_node *e, unsigned int k, bool tail, boo
           !has_unsafe_var_mutation(c, e[5], step_name, step_len)) {
         c->scope[it_scope].is_num = true;
         size_t jf = c->nlabels++;
-        transient(c, 4);
         emit(c, LBM_BC_JNLT_LL, (int32_t)it, (int32_t)lslot, (int32_t)jf);
         size_t body_lbl = here(c);
         if (!l->void_loop) {
@@ -2274,7 +2256,6 @@ static void comp_loopfor(comp_t *c, lbmc_node *e, unsigned int k, bool tail, boo
         }
         if (void_ctx) comp_void(c, e[5]);
         else          comp(c, e[5], false);
-        transient(c, 4);
         emit4(c, LBM_BC_ADD_JLT_LLL, (int32_t)it, (int32_t)step_slot,
               (int32_t)lslot, (int32_t)body_lbl);
         loop_end(c, l, jf, mark, tail);
@@ -2321,7 +2302,6 @@ static void comp_looprange(comp_t *c, lbmc_node *e, unsigned int k, bool tail, b
     int32_t rhs_arg = 0;
     if (match_counted_rhs(c, e[3], false, &jn_op, &step_op, &rhs_arg)) {
       size_t jf = c->nlabels++;
-      transient(c, 4);
       emit(c, jn_op, (int32_t)it, rhs_arg, (int32_t)jf);
       size_t body_lbl = here(c);
       if (!l->void_loop) {
@@ -2330,7 +2310,6 @@ static void comp_looprange(comp_t *c, lbmc_node *e, unsigned int k, bool tail, b
       }
       if (void_ctx) comp_void(c, e[4]);
       else          comp(c, e[4], false);
-      transient(c, 4);
       emit4(c, step_op, (int32_t)it, 1, rhs_arg, (int32_t)body_lbl);
       loop_end(c, l, jf, mark, tail);
       return;
@@ -2343,7 +2322,6 @@ static void comp_looprange(comp_t *c, lbmc_node *e, unsigned int k, bool tail, b
     size_t jf = loop_test(c, l);
     if (void_ctx) comp_void(c, e[4]);
     else          comp(c, e[4], false);
-    transient(c, 2);
     emit(c, LBM_BC_ADDI_LOCAL, (int32_t)it, (int32_t)it, 1);
     emit_jump_back(c, LBM_BC_JMP, top);
     loop_end(c, l, jf, mark, tail);
@@ -2388,7 +2366,6 @@ static void comp_loopforeach(comp_t *c, lbmc_node *e, unsigned int k, bool tail,
   emit_slot_op(c, LBM_BC_GET_LOCAL, t1);
   emit_slot_op(c, LBM_BC_SET_LOCAL, it);
   size_t jf = c->nlabels++;
-  transient(c, 4);
   emit2(c, LBM_BC_JMP_LOCAL_NIL, (int32_t)it, (int32_t)jf);
   size_t top = here(c);
   if (!l->void_loop) {
@@ -2397,14 +2374,12 @@ static void comp_loopforeach(comp_t *c, lbmc_node *e, unsigned int k, bool tail,
   }
   int d_body = c->depth;
   size_t tail_check = c->nlabels++;
-  transient(c, 4);
   emit4(c, LBM_BC_UNCONS_JMP, (int32_t)rst, (int32_t)t1, (int32_t)rst, (int32_t)tail_check);
   size_t body_lbl = here(c);
   if (void_ctx) comp_void(c, e[3]);
   else          comp(c, e[3], false);
   emit_slot_op(c, LBM_BC_GET_LOCAL, t1);
   emit_slot_op(c, LBM_BC_SET_LOCAL, it);
-  transient(c, 4);
   emit2(c, LBM_BC_JMP_LOCAL_NNIL, (int32_t)it, (int32_t)top);
   emit1(c, LBM_BC_JMP, jf);
   place_label(c, tail_check);
@@ -2640,14 +2615,12 @@ static void comp_void(comp_t *c, lbmc_node n) {
                 c->ast->number(c->fe, k2, &n2);
                 unsigned int c1 = const_num(c, &n1, k1);
                 unsigned int c2 = const_num(c, &n2, k2);
-                transient(c, 3);
                 emit(c, LBM_BC_FMA_LC_LOCAL, (int32_t)vslot, (int32_t)c1, (int32_t)c2);
                 goto done;
               }
               if (match_madd_local(c, e[2], vname, vlen, &ma, &mb)) {
                 comp(c, ma, false);
                 comp(c, mb, false);
-                transient(c, 2);
                 emit1(c, LBM_BC_MADD_LOCAL, (int32_t)vslot);
                 adjust(c, -2);
                 goto done;
@@ -2664,7 +2637,6 @@ static void comp_void(comp_t *c, lbmc_node n) {
                 bool is_mul = (rk == 3 && is_sym(c, re[0], "*") && !lookup(c, "*", 1));
                 if (!is_mul) {
                   comp(c, ae[2], false);
-                  transient(c, 1);
                   emit1(c, LBM_BC_ADD_TO_LOCAL, vslot);
                   adjust(c, -1);
                   goto done;
@@ -2983,22 +2955,13 @@ static void end_function(comp_t *c, unsigned int np, lbmc_node at) {
   opt_jumps(c);
   assemble(c);
 
-  if (c->max_stack > LBM_BC_MAX_STACK) fail(c, LBMC_LIMIT, at);
-  c->code[LBM_BC_HDR_VERSION]       = LBM_BC_FORMAT_VERSION;
-  c->code[LBM_BC_HDR_NPARAMS]       = (uint8_t)np;
-  c->code[LBM_BC_HDR_NLOCALS]       = (uint8_t)c->nlocals;
-  c->code[LBM_BC_HDR_FLAGS]         = c->rest_slot >= 0 ? LBM_BC_FLAG_REST_ARGS : 0;
-  c->code[LBM_BC_HDR_MAX_STACK]     = (uint8_t)(c->max_stack & 0xFF);
-  c->code[LBM_BC_HDR_MAX_STACK + 1] = (uint8_t)(c->max_stack >> 8);
   size_t ilen = c->code_len - LBM_BC_HDR_SIZE;
-  c->code[LBM_BC_HDR_CODE_LEN]      = (uint8_t)(ilen & 0xFF);
-  c->code[LBM_BC_HDR_CODE_LEN + 1]  = (uint8_t)(ilen >> 8);
-
   /* The VM refuses what its verifier cannot prove, so such a function
      is left to the interpreter here rather than failing to load. */
   uint32_t clen = (uint32_t)ilen;
   const uint8_t *code = c->code + LBM_BC_HDR_SIZE;
   if (clen == 0) fail(c, LBMC_UNVERIFIED, at);
+  unsigned int vmark = c->seq;
   uint8_t *depth = (uint8_t*)arena_alloc(c, clen, true);
   uint16_t *wl   = (uint16_t*)arena_alloc(c, LBM_BC_VERIFY_WL_CAP(clen) * sizeof(uint16_t), true);
   bool has_trap, has_atomic;
@@ -3012,6 +2975,16 @@ static void end_function(comp_t *c, unsigned int np, lbmc_node at) {
   if (!lbm_bc_verify_depths(code, clen, depth, tfloor, adepth, wl, &max_d)) {
     fail(c, LBMC_UNVERIFIED, at);
   }
+  free_temps(c, vmark);
+
+  c->code[LBM_BC_HDR_VERSION]       = LBM_BC_FORMAT_VERSION;
+  c->code[LBM_BC_HDR_NPARAMS]       = (uint8_t)np;
+  c->code[LBM_BC_HDR_NLOCALS]       = (uint8_t)c->nlocals;
+  c->code[LBM_BC_HDR_FLAGS]         = c->rest_slot >= 0 ? LBM_BC_FLAG_REST_ARGS : 0;
+  c->code[LBM_BC_HDR_MAX_STACK]     = (uint8_t)(max_d & 0xFF);
+  c->code[LBM_BC_HDR_MAX_STACK + 1] = (uint8_t)(max_d >> 8);
+  c->code[LBM_BC_HDR_CODE_LEN]      = (uint8_t)(ilen & 0xFF);
+  c->code[LBM_BC_HDR_CODE_LEN + 1]  = (uint8_t)(ilen >> 8);
 }
 
 static void init_comp(comp_t *c, const lbmc_ast_api_t *ast, void *fe, const lbmc_env_t *env,
