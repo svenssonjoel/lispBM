@@ -6279,13 +6279,8 @@ bool lbm_eval_init(void) {
 
   return true;
 }
+#endif
 
-#else
-
-/* eval_cps_run can be paused
-   I think it would be better use a mailbox for
-   communication between other threads and the run_eval
-   but for now a set of variables will be used. */
 #ifdef LBM_USE_BYTECODE
 /****************************************************/
 /* Internal interface for the bytecode VM           */
@@ -6342,6 +6337,9 @@ void lbm_eval_apply_stacked(eval_context_t *ctx, lbm_uint argc) {
 }
 
 bool lbm_eval_quota_remaining(void) {
+#ifdef LBM_SINGLE_THREADED
+  return false;
+#else
   if (eval_cps_state_changed) return false;
 #ifdef LBM_USE_TIME_QUOTA
   uint32_t unsigned_difference = lbm_timestamp() - eval_current_quota;
@@ -6351,9 +6349,15 @@ bool lbm_eval_quota_remaining(void) {
   eval_steps_quota--;
   return true;
 #endif
+#endif
 }
 #endif
 
+#ifndef LBM_SINGLE_THREADED
+/* eval_cps_run can be paused
+   I think it would be better use a mailbox for
+   communication between other threads and the run_eval
+   but for now a set of variables will be used. */
 void lbm_run_eval(void){
   setjmp(error_jmp_buf);
 
