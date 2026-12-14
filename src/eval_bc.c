@@ -842,6 +842,7 @@ static BC_COLD BC_OPT_SIZE void exit_apply(eval_context_t *ctx, lbm_uint base, l
   if (resume) at = push_exit_record(ctx, base, pc, fp, hdr, LBM_BC_RESUME);
   K[at] = fun;
   ctx->K.sp = at + 1u + argc;
+  ctx->curr_env = ENC_SYM_NIL;
   lbm_eval_apply_stacked(ctx, argc);
 }
 
@@ -2472,6 +2473,7 @@ do_budget_check:
 
 static BC_OPT_SIZE void bc_dispatch_entry(eval_context_t *ctx, lbm_uint fp0, lbm_uint hdr0, lbm_uint pc0) {
   bc_gcache_flush();
+  ctx->curr_env = ENC_SYM_NIL;
   if (BC_UNLIKELY(fp0 > hdr0 || hdr0 > ctx->K.sp ||
                   ctx->K.sp - hdr0 < FRAME_HDR_SIZE)) {
     bc_malformed(ctx, ctx->K.sp, ENC_SYM_NIL);
@@ -2490,6 +2492,7 @@ static BC_OPT_SIZE void bc_dispatch_entry(eval_context_t *ctx, lbm_uint fp0, lbm
 
 BC_OPT_SIZE void lbm_bc_enter(eval_context_t *ctx, lbm_uint argc, bool defer) {
   bc_gcache_flush();
+  ctx->curr_env = ENC_SYM_NIL;
   lbm_uint *K = ctx->K.data;
   lbm_uint base = ctx->K.sp - argc - 1u;
   lbm_value fun = K[base];
