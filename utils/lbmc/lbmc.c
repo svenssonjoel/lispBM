@@ -2592,10 +2592,8 @@ static void comp(comp_t *c, lbmc_node n, bool tail) {
 /* Compile an expression whose value is discarded (statement position). */
 static void comp_void(comp_t *c, lbmc_node n) {
   if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
-  if (is_pure_void_expr(c, n)) {
-    c->rec --;
-    return;
-  }
+  unsigned int mark = c->seq;
+  if (is_pure_void_expr(c, n)) goto done;
   if (kind_of(c, n) == LBMC_NODE_LIST) {
     lbmc_node *e;
     unsigned int k = list_elems(c, n, &e);
@@ -2608,26 +2606,23 @@ static void comp_void(comp_t *c, lbmc_node n) {
           int d0 = c->depth;
           comp_break(c, b, e, k);
           c->depth = d0;
-          c->rec --;
-          return;
+          goto done;
         }
         if (b->kind == BIND_RETURN) {
           int d0 = c->depth;
           comp_return(c, e, k);
           c->depth = d0;
-          c->rec --;
-          return;
+          goto done;
         }
       } else {
-        if (name_eq(name, len, "progn")) { comp_body_void(c, e + 1, k - 1); c->rec --; return; }
-        if (name_eq(name, len, "if"))    { comp_if_void(c, e, k); c->rec --; return; }
+        if (name_eq(name, len, "progn")) { comp_body_void(c, e + 1, k - 1); goto done; }
+        if (name_eq(name, len, "if"))    { comp_if_void(c, e, k); goto done; }
         if (name_eq(name, len, "let") && k == 3) {
-          unsigned int mark = c->nscope;
+          unsigned int smark = c->nscope;
           bind_let_list(c, e[1]);
           comp_void(c, e[2]);
-          c->nscope = mark;
-          c->rec --;
-          return;
+          c->nscope = smark;
+          goto done;
         }
         if (name_eq(name, len, "setq") && k == 3 && kind_of(c, e[1]) == LBMC_NODE_SYMBOL) {
           size_t vlen;
@@ -2647,8 +2642,7 @@ static void comp_void(comp_t *c, lbmc_node n) {
                 unsigned int c2 = const_num(c, &n2, k2);
                 transient(c, 3);
                 emit(c, LBM_BC_FMA_LC_LOCAL, (int32_t)vslot, (int32_t)c1, (int32_t)c2);
-                c->rec --;
-                return;
+                goto done;
               }
               if (match_madd_local(c, e[2], vname, vlen, &ma, &mb)) {
                 comp(c, ma, false);
@@ -2656,8 +2650,7 @@ static void comp_void(comp_t *c, lbmc_node n) {
                 transient(c, 2);
                 emit1(c, LBM_BC_MADD_LOCAL, (int32_t)vslot);
                 adjust(c, -2);
-                c->rec --;
-                return;
+                goto done;
               }
             }
             if (kind_of(c, e[2]) == LBMC_NODE_LIST) {
@@ -2674,29 +2667,32 @@ static void comp_void(comp_t *c, lbmc_node n) {
                   transient(c, 1);
                   emit1(c, LBM_BC_ADD_TO_LOCAL, vslot);
                   adjust(c, -1);
-                  c->rec --;
-                  return;
+                  goto done;
                 }
               }
             }
             comp(c, e[2], false);
             emit_slot_op(c, LBM_BC_SET_LOCAL, vslot);
-            c->rec --;
-            return;
+            goto done;
           }
         }
-        if (name_eq(name, len, "loop"))        { comp_loop_form(c, e, k, false, true); c->rec --; return; }
-        if (name_eq(name, len, "loopwhile"))   { comp_loopwhile(c, e, k, false, true); c->rec --; return; }
-        if (name_eq(name, len, "loopfor"))     { comp_loopfor(c, e, k, false, true); c->rec --; return; }
-        if (name_eq(name, len, "looprange"))   { comp_looprange(c, e, k, false, true); c->rec --; return; }
-        if (name_eq(name, len, "loopforeach")) { comp_loopforeach(c, e, k, false, true); c->rec --; return; }
+        if (name_eq(name, len, "loop"))        { comp_loop_form(c, e, k, false, true); goto done; }
+        if (name_eq(name, len, "loopwhile"))   { comp_loopwhile(c, e, k, false, true); goto done; }
+        if (name_eq(name, len, "loopfor"))     { comp_loopfor(c, e, k, false, true); goto done; }
+        if (name_eq(name, len, "looprange"))   { comp_looprange(c, e, k, false, true); goto done; }
+        if (name_eq(name, len, "loopforeach")) { comp_loopforeach(c, e, k, false, true); goto done; }
       }
     }
   }
+  free_temps(c, mark);
   c->rec --;
   comp(c, n, false);
   emit0(c, LBM_BC_POP);
   adjust(c, -1);
+  return;
+done:
+  free_temps(c, mark);
+  c->rec --;
 }
 
 /* ------------------------------------------------------------------ */
