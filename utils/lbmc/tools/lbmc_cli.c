@@ -511,9 +511,11 @@ static void note_macros(fe_t *fe, const node_t *f) {
   }
   if (!is_macro) return;
   char *name = (char*)malloc(f->elems[1]->name_len + 1);
+  if (!name) { fprintf(stderr, "out of memory\n"); exit(1); }
   memcpy(name, f->elems[1]->name, f->elems[1]->name_len);
   name[f->elems[1]->name_len] = 0;
   fe->macros = (const char**)realloc((void*)fe->macros, (fe->nmacros + 1) * sizeof(char*));
+  if (!fe->macros) { fprintf(stderr, "out of memory\n"); exit(1); }
   fe->macros[fe->nmacros++] = name;
 }
 
@@ -537,6 +539,7 @@ int main(int argc, char **argv) {
     else if (strcmp(argv[i], "-e") == 0 && i + 1 < argc) {
       const char *ext = argv[++i];
       fe.exts = (const char**)realloc((void*)fe.exts, (fe.nexts + 1) * sizeof(char*));
+      if (!fe.exts) { fprintf(stderr, "out of memory\n"); return 1; }
       fe.exts[fe.nexts++] = lower_copy(ext, strlen(ext));
     } else path = argv[i];
   }
@@ -547,16 +550,25 @@ int main(int argc, char **argv) {
 
   FILE *f = fopen(path, "rb");
   if (!f) { perror(path); return 1; }
-  fseek(f, 0, SEEK_END);
-  long sz = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  char *text = (char*)malloc((size_t)sz + 1);
-  if (fread(text, 1, (size_t)sz, f) != (size_t)sz) { perror(path); return 1; }
+  size_t sz = 0, cap = 4096;
+  char *text = (char*)malloc(cap);
+  if (!text) { fprintf(stderr, "out of memory\n"); return 1; }
+  for (;;) {
+    if (sz + 1 >= cap) {
+      cap *= 2;
+      text = (char*)realloc(text, cap);
+      if (!text) { fprintf(stderr, "out of memory\n"); return 1; }
+    }
+    size_t n = fread(text + sz, 1, cap - 1 - sz, f);
+    sz += n;
+    if (n == 0) break;
+  }
+  if (ferror(f)) { perror(path); return 1; }
   text[sz] = 0;
   fclose(f);
 
   /* Parse everything first: on a parse error no output is produced. */
-  parser_t p = { text, (size_t)sz, 0, 1, 1, NULL, 0, 0, NULL };
+  parser_t p = { text, sz, 0, 1, 1, NULL, 0, 0, NULL };
   node_t **forms = NULL;
   const node_t **quasi = NULL;
   size_t nforms = 0;
