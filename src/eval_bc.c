@@ -609,6 +609,7 @@ static BC_NOINLINE BC_OPT_SIZE bc_verify_t verify_chunk(const lbm_bc_t *bc, int 
   static uint16_t wl_buf[LBM_BC_VERIFY_WL_CAP(BC_VERIFY_STACK_BUF)];
   uint8_t *depth = stack_buf;
   uint8_t *tfloor = NULL;
+  uint8_t *adepth = NULL;
   bool heap_buf = clen > BC_VERIFY_STACK_BUF;
   uint16_t *wl = heap_buf ? NULL : wl_buf;
   bool heap_tfloor = false;
@@ -618,9 +619,9 @@ static BC_NOINLINE BC_OPT_SIZE bc_verify_t verify_chunk(const lbm_bc_t *bc, int 
   }
 
   bc_verify_t res = BC_VERIFY_MALFORMED;
-  bool has_trap;
+  bool has_trap, has_atomic;
   if (lbm_bc_verify_instrs(bc->code, clen, bc->nlocals, (uint32_t)(bc->size / sizeof(lbm_value)),
-                           depth, bc_sym_ok, (void *)bc->consts, &has_trap)) {
+                           depth, bc_sym_ok, (void *)bc->consts, &has_trap, &has_atomic)) {
     res = BC_VERIFY_OK;
     if (has_trap) {
       tfloor = tfloor_buf;
@@ -629,14 +630,16 @@ static BC_NOINLINE BC_OPT_SIZE bc_verify_t verify_chunk(const lbm_bc_t *bc, int 
         heap_tfloor = true;
       }
     }
+    if (has_atomic) adepth = (uint8_t *)lbm_malloc(clen);
     if (heap_buf) wl = (uint16_t *)lbm_malloc(LBM_BC_VERIFY_WL_CAP(clen) * sizeof(uint16_t));
-    if ((has_trap && !tfloor) || !wl) {
+    if ((has_trap && !tfloor) || (has_atomic && !adepth) || !wl) {
       res = BC_VERIFY_OOM;
-    } else if (!lbm_bc_verify_depths(bc->code, clen, depth, tfloor, wl, max_out)) {
+    } else if (!lbm_bc_verify_depths(bc->code, clen, depth, tfloor, adepth, wl, max_out)) {
       res = BC_VERIFY_MALFORMED;
     }
   }
 
+  if (adepth) lbm_free(adepth);
   if (heap_tfloor && tfloor) lbm_free(tfloor);
   if (heap_buf) {
     lbm_free(depth);

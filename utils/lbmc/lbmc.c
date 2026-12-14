@@ -2906,13 +2906,18 @@ static void end_function(comp_t *c, unsigned int np, lbmc_node at) {
      is left to the interpreter here rather than failing to load. */
   uint32_t clen = (uint32_t)ilen;
   const uint8_t *code = c->code + LBM_BC_HDR_SIZE;
-  uint8_t *depth  = (uint8_t*)arena_alloc(c, 2u * clen, true);
-  uint16_t *wl    = (uint16_t*)arena_alloc(c, LBM_BC_VERIFY_WL_CAP(clen) * sizeof(uint16_t), true);
-  bool has_trap;
+  if (clen == 0) fail(c, LBMC_UNVERIFIED, at);
+  uint8_t *depth = (uint8_t*)arena_alloc(c, clen, true);
+  uint16_t *wl   = (uint16_t*)arena_alloc(c, LBM_BC_VERIFY_WL_CAP(clen) * sizeof(uint16_t), true);
+  bool has_trap, has_atomic;
   int max_d;
-  if (clen == 0 ||
-      !lbm_bc_verify_instrs(code, clen, c->nlocals, c->nconsts, depth, NULL, NULL, &has_trap) ||
-      !lbm_bc_verify_depths(code, clen, depth, has_trap ? depth + clen : NULL, wl, &max_d)) {
+  if (!lbm_bc_verify_instrs(code, clen, c->nlocals, c->nconsts, depth, NULL, NULL,
+                            &has_trap, &has_atomic)) {
+    fail(c, LBMC_UNVERIFIED, at);
+  }
+  uint8_t *tfloor = has_trap   ? (uint8_t*)arena_alloc(c, clen, true) : NULL;
+  uint8_t *adepth = has_atomic ? (uint8_t*)arena_alloc(c, clen, true) : NULL;
+  if (!lbm_bc_verify_depths(code, clen, depth, tfloor, adepth, wl, &max_d)) {
     fail(c, LBMC_UNVERIFIED, at);
   }
 }
