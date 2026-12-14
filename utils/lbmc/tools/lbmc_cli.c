@@ -82,6 +82,17 @@ typedef struct {
   const struct node_s *quasi; /* first quasiquotation in the form being read */
 } parser_t;
 
+static char *lower_copy(const char *s, size_t len) {
+  char *b = (char*)malloc(len + 1);
+  if (!b) { fprintf(stderr, "out of memory\n"); exit(1); }
+  for (size_t i = 0; i < len; i ++) {
+    char ch = s[i];
+    b[i] = (ch >= 'A' && ch <= 'Z') ? (char)(ch + 32) : ch;
+  }
+  b[len] = 0;
+  return b;
+}
+
 static node_t *new_node(lbmc_kind_t k) {
   node_t *n = (node_t*)calloc(1, sizeof(node_t));
   if (!n) { fprintf(stderr, "out of memory\n"); exit(1); }
@@ -232,7 +243,11 @@ static node_t *parse(parser_t *p) {
       return NULL;
     } else {
       n = new_node(LBMC_NODE_SYMBOL);
-      n->name = s;
+      bool has_upper = false;
+      for (size_t i = 0; i < len; i ++) {
+        if (s[i] >= 'A' && s[i] <= 'Z') { has_upper = true; break; }
+      }
+      n->name = has_upper ? lower_copy(s, len) : s;
       n->name_len = len;
     }
   }
@@ -514,8 +529,9 @@ int main(int argc, char **argv) {
     else if (strcmp(argv[i], "-t") == 0 && i + 1 < argc) sink.inline_max = (size_t)strtoul(argv[++i], NULL, 10);
     else if (strcmp(argv[i], "-v") == 0) sink.verbose = true;
     else if (strcmp(argv[i], "-e") == 0 && i + 1 < argc) {
+      const char *ext = argv[++i];
       fe.exts = (const char**)realloc((void*)fe.exts, (fe.nexts + 1) * sizeof(char*));
-      fe.exts[fe.nexts++] = argv[++i];
+      fe.exts[fe.nexts++] = lower_copy(ext, strlen(ext));
     } else path = argv[i];
   }
   if (!path) {
