@@ -403,6 +403,11 @@ static lbm_value nth(lbm_value l, unsigned i) {
 
 static void comp_symbol(lite_t *c, lbm_value v) {
   lbm_uint s = lbm_dec_sym(v);
+  if (s == SYM_SETVAR || s == SYM_EVAL || s == SYM_EVAL_PROGRAM ||
+      s == SYM_REST_ARGS || s == SYM_SETQ) {
+    fail(c, "uses the environment");
+    return;
+  }
   if (s < RUNTIME_SYMBOLS_START) { push_value(c, v); return; }
   bind_t *b = lookup(c, s);
   if (b && b->kind == B_LOCAL) { emit1(c, LBM_BC_GET_LOCAL, b->slot); adjust(c, 1); return; }
