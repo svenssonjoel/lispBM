@@ -13,7 +13,7 @@ timeout_val=10
 
 cd ../repl
 make clean
-make FEATURES="coverage compiler"
+make FEATURES="coverage compiler compiler-lite"
 cd ../tests
 
 date=$(date +"%Y-%m-%d_%H-%M")
