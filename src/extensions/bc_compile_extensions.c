@@ -77,9 +77,15 @@ static lbmc_kind_t h_kind(void *fe, lbmc_node n) {
 static bool h_list_begin(void *fe, lbmc_node n, lbmc_iter_t *it) {
   (void)fe;
   lbm_value v = node_val(n);
-  lbm_value curr = v;
-  while (lbm_is_cons(curr)) curr = lbm_cdr(curr);
-  if (!lbm_is_symbol_nil(curr)) return false;   /* improper list */
+  lbm_value slow = v, fast = v;
+  while (lbm_is_cons(fast)) {
+    fast = lbm_cdr(fast);
+    if (!lbm_is_cons(fast)) break;
+    fast = lbm_cdr(fast);
+    slow = lbm_cdr(slow);
+    if (slow == fast) return false;             /* cyclic list */
+  }
+  if (!lbm_is_symbol_nil(fast)) return false;   /* improper list */
   it->s[0] = (uintptr_t)v;
   return true;
 }
