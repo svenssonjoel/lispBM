@@ -381,7 +381,17 @@ static void finish(lite_t *c, bool tail) {
 
 static unsigned list_len(lite_t *c, lbm_value l) {
   unsigned n = 0;
-  for (; lbm_is_cons(l); l = lbm_cdr(l)) n ++;
+  lbm_value slow = l;
+  bool step = false;
+  while (lbm_is_cons(l)) {
+    l = lbm_cdr(l);
+    n ++;
+    if (step) {
+      slow = lbm_cdr(slow);
+      if (slow == l && lbm_is_cons(l)) { fail(c, "cyclic list"); return 0; }
+    }
+    step = !step;
+  }
   if (!lbm_is_symbol_nil(l)) fail(c, "improper list");
   return n;
 }
@@ -551,6 +561,8 @@ static void comp_body(lite_t *c, lbm_value l, bool tail) {
 
 /* The values see the earlier bindings, as in lbmc. */
 static void bind_let_list(lite_t *c, lbm_value bs) {
+  (void)list_len(c, bs);
+  if (c->err) return;
   for (; lbm_is_cons(bs); bs = lbm_cdr(bs)) {
     lbm_value b = lbm_car(bs);
     if (list_len(c, b) != 2) { fail(c, "let"); return; }
@@ -663,10 +675,18 @@ static void comp_loopwhile(lite_t *c, lbm_value e, unsigned k, bool tail) {
    counter of a loop can have it stepped and tested at the bottom. */
 static bool may_set(lbm_value e, lbm_value s, unsigned depth) {
   if (depth > LITE_MAX_DEPTH) return true;
-  for (; lbm_is_cons(e); e = lbm_cdr(e)) {
+  lbm_value slow = e;
+  bool step = false;
+  while (lbm_is_cons(e)) {
     lbm_value x = lbm_car(e);
     if (x == ENC_SYM(SYM_SETQ) && lbm_is_cons(lbm_cdr(e)) && lbm_car(lbm_cdr(e)) == s) return true;
     if (lbm_is_cons(x) && may_set(x, s, depth + 1)) return true;
+    e = lbm_cdr(e);
+    if (step) {
+      slow = lbm_cdr(slow);
+      if (slow == e && lbm_is_cons(e)) return true;
+    }
+    step = !step;
   }
   return false;
 }
