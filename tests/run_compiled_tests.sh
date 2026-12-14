@@ -110,10 +110,10 @@ do
     fi
     if $const; then
         # Each compiled definition is one line: wrap it in const mode.
-        sed -i '/^(define [^ ]* (bytecode \[/{s/^/@const-start\n/;s/$/\n@const-end/}' $compiled
+        sed -i '/^(define [^ ]* (bytecode /{s/^/@const-start\n/;s/$/\n@const-end/}' $compiled
     fi
     if $split; then
-        n=$(grep -c "(list 'bytecode\|(bytecode \[" $compiled)
+        n=$(grep -c "(define [^ ]* (bytecode " $compiled)
     else
         n=$(grep -c "(bytecode \[" $compiled)
     fi
@@ -128,7 +128,8 @@ do
     # Run, exactly as run_repl_tests.sh does
     ok=false
     fail_timeout=false
-    $TIMEOUT_CMD $timeout_val ../repl/repl --terminate -s $compiled | grep 'SUCCESS' &> /dev/null
+    args=$(sed -n 's/^; repl-args: //p' $fn)
+    $TIMEOUT_CMD $timeout_val ../repl/repl --terminate $args -s $compiled | grep 'SUCCESS' &> /dev/null
     res=$?
     if [ $res == 124 ]; then
         fail_timeout=true

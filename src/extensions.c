@@ -111,7 +111,8 @@ bool lbm_add_extension(const char *sym_str, extension_fptr ext) {
   if (lbm_get_symbol_by_name(sym_str, &symbol)) {
     if (lbm_is_extension(lbm_enc_sym(symbol))) {
       // update the extension entry.
-      extension_table[SYMBOL_IX(symbol)].fptr = ext;
+      lbm_uint sym_ix = SYMBOL_IX(symbol);
+      extension_table[sym_ix].fptr = ext;
       return true;
     }
     return false;

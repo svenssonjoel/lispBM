@@ -74,6 +74,7 @@ void lbm_array_extensions_init(void) {
   lbm_add_symbol_const("dbc", &dbc_sym);
 
   lbm_add_extension("free", array_extension_unsafe_free_array);
+  // The others write arrays through lbm_dec_array_rw only.
   lbm_add_extension("bufset-i8", array_extension_buffer_append_i8);
   lbm_add_extension("bufset-i16", array_extension_buffer_append_i16);
   lbm_add_extension("bufset-i32", array_extension_buffer_append_i32);
@@ -611,9 +612,8 @@ static lbm_value array_extensions_bufclear(lbm_value *args, lbm_uint argn) {
   lbm_value res = ENC_SYM_EERROR;
   if (argn >= 1 && argn <= 4) {
     res = ENC_SYM_TERROR;
-    if (lbm_is_array_rw(args[0])) {
-      lbm_array_header_t *array = (lbm_array_header_t *)lbm_car(args[0]);
-
+    lbm_array_header_t *array = lbm_dec_array_rw(args[0]);
+    if (array) {
       uint8_t clear_byte = 0;
       if (argn >= 2) {
         if (!lbm_is_number(args[1])) {
@@ -658,9 +658,10 @@ static lbm_value array_extensions_bufcpy(lbm_value *args, lbm_uint argn) {
 
   if (argn == 5) {
     res = ENC_SYM_TERROR;
-    if (lbm_is_array_rw(args[0]) && lbm_is_number(args[1]) &&
-        lbm_is_array_r(args[2]) && lbm_is_number(args[3]) &&lbm_is_number(args[4])) {
-      lbm_array_header_t *array1 = (lbm_array_header_t *)lbm_car(args[0]);
+    lbm_array_header_t *array1;
+    if (lbm_is_number(args[1]) &&
+        lbm_is_array_r(args[2]) && lbm_is_number(args[3]) && lbm_is_number(args[4]) &&
+        (array1 = lbm_dec_array_rw(args[0]))) {
 
       uint32_t start1 = lbm_dec_as_u32(args[1]);
 
@@ -690,9 +691,9 @@ static lbm_value array_extensions_bufset_bit(lbm_value *args, lbm_uint argn) {
 
   if (argn == 3) {
     res = ENC_SYM_TERROR;
-    if (lbm_is_array_rw(args[0]) &&
-        lbm_is_number(args[1]) && lbm_is_number(args[2])) {
-      lbm_array_header_t *array = (lbm_array_header_t *)lbm_car(args[0]);
+    lbm_array_header_t *array;
+    if (lbm_is_number(args[1]) && lbm_is_number(args[2]) &&
+        (array = lbm_dec_array_rw(args[0]))) {
 
       unsigned int pos = lbm_dec_as_u32(args[1]);
       unsigned int bit = lbm_dec_as_u32(args[2]) ? 1 : 0;

@@ -73,6 +73,10 @@ int lbm_eval_gc(void);
 /** Raise an error in the running context (does not return). */
 noreturn void lbm_eval_error(lbm_value err_val, lbm_value at);
 
+/** True if the extension that just ran called lbm_block_ctx_from_extension*
+ *  and is still holding blocking_extension_mutex. */
+bool lbm_eval_blocking_pending(void);
+
 /** To be called directly after an extension call. If the extension
  *  requested that the context blocks, the running context is blocked
  *  (as in application() in eval_cps.c) and true is returned. The
@@ -95,5 +99,10 @@ void lbm_eval_apply_fun(lbm_uint ix, lbm_value *args, lbm_uint argc, eval_contex
  *  (list a1 .. an)): the result is delivered to the continuation
  *  below the arguments. */
 void lbm_eval_apply_stacked(eval_context_t *ctx, lbm_uint argc);
+
+/** True if the running context still has quota remaining and no state
+ *  change (pause/reset/kill) is pending, so the bytecode VM may refill
+ *  its burst counter without yielding back to lbm_run_eval(). */
+bool lbm_eval_quota_remaining(void);
 
 #endif

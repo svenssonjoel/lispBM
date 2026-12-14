@@ -1,3 +1,5 @@
+; repl-args: -M 32768
+; The built-in compiler needs more lbm_memory for these functions than the default 10 KB.
 ; Compiled code calling an interpreted closure: the evaluator binds the
 ; arguments while the argument list is no longer on the stack. If GC
 ; runs during the binding, the arguments not yet bound must survive.
@@ -22,6 +24,6 @@
 
 (define r (trap (caller 20000 0)))
 
-(if (and (eq (car caller) 'bytecode) (eq r '(exit-ok 0)))
+(if (and (eq (type-of caller) 'type-bytecode) (eq r '(exit-ok 0)))
     (print "SUCCESS")
     (print "FAILURE"))
