@@ -2991,10 +2991,10 @@ static void apply_spawn_base(lbm_value *args, lbm_uint nargs, eval_context_t *ct
       app = cons_with_gc(q, app, ENC_SYM_NIL);
     }
     app = cons_with_gc(args[closure_pos], app, ENC_SYM_NIL);
-    stack_drop(ctx, (unsigned int)nargs+1);
     lbm_value program = cons_with_gc(app, ENC_SYM_NIL, ENC_SYM_NIL);
     lbm_cid cid = lbm_create_ctx_parent(program, ENC_SYM_NIL, stack_size,
                                         lbm_get_current_cid(), context_flags, name);
+    stack_drop(ctx, (unsigned int)nargs+1);
     ctx->r = lbm_enc_i(cid);
     ctx->app_cont = true;
     if (cid == -1) ERROR_CTX(ENC_SYM_MERROR);
@@ -3017,8 +3017,6 @@ static void apply_spawn_base(lbm_value *args, lbm_uint nargs, eval_context_t *ct
     i ++;
   }
 
-  stack_drop(ctx, (unsigned int)nargs+1);
-
   lbm_value program = cons_with_gc(cl1, ENC_SYM_NIL, clo_env);
 
   lbm_cid cid = lbm_create_ctx_parent(program,
@@ -3027,6 +3025,7 @@ static void apply_spawn_base(lbm_value *args, lbm_uint nargs, eval_context_t *ct
                                       lbm_get_current_cid(),
                                       context_flags,
                                       name);
+  stack_drop(ctx, (unsigned int)nargs+1);
   // setting these values is a good idea
   // even if creating a context failed.
   // The info in r may be useful for user.
