@@ -431,9 +431,18 @@ static void comp_generic_call(lite_t *c, lbm_value e, bool tail) {
 /* Jumps when the truth of e is val. Tests are compiled to jumps, as lbmc
    does, so and, or and not need no values. */
 static uint16_t jump_if(lite_t *c, lbm_value e, bool val, uint16_t chain) {
-  if (++c->rec > LITE_MAX_DEPTH) fail(c, "nested too deep");
+  if (c->err) return chain;
+  if (++c->rec > LITE_MAX_DEPTH) {
+    fail(c, "nested too deep");
+    c->rec --;
+    return chain;
+  }
   lbm_value h = lbm_is_cons(e) ? lbm_car(e) : ENC_SYM_NIL;
   unsigned k = lbm_is_cons(e) ? list_len(c, e) : 0;
+  if (c->err) {
+    c->rec --;
+    return chain;
+  }
   /* Jumping when (or ...) is true or (and ...) is false: when any part is */
   lbm_value any = val ? ENC_SYM(SYM_OR) : ENC_SYM(SYM_AND);
   lbm_value all = val ? ENC_SYM(SYM_AND) : ENC_SYM(SYM_OR);
