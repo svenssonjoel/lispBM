@@ -6301,6 +6301,10 @@ noreturn void lbm_eval_error(lbm_value err_val, lbm_value at) {
   ERROR_AT_CTX(err_val, at);
 }
 
+bool lbm_eval_blocking_pending(void) {
+  return blocking_extension;
+}
+
 bool lbm_eval_handle_blocking_extension(void) {
   return handle_blocking_extension();
 }

@@ -1078,11 +1078,14 @@ static BC_NOINLINE BC_OPT_SIZE bool bc_call_ext_op(eval_context_t *ctx, bc_state
   ctx->K.sp = (lbm_uint)(st->sp - ctx->K.data);
   lbm_value res = call_with_gc(fn, args, argc, sym);
   st->sp = args;
-  if (BC_UNLIKELY(lbm_eval_handle_blocking_extension())) {
+  if (BC_UNLIKELY(lbm_eval_blocking_pending())) {
+    /* Push LBM_BC_RESUME while blocking_extension_mutex is still held,
+       before handle_blocking_extension exposes ctx to unblocking threads. */
     lbm_uint fp = (lbm_uint)(st->L - ctx->K.data);
     ctx->K.sp = push_exit_record(ctx, (lbm_uint)(args - ctx->K.data),
                                  (lbm_uint)(st->ip - st->c->code),
                                  fp, fp + st->c->nlocals, LBM_BC_RESUME);
+    (void)lbm_eval_handle_blocking_extension();
     return false;
   }
   *st->sp++ = res;
