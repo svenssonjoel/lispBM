@@ -69,7 +69,7 @@ static lbmc_kind_t h_kind(void *fe, lbmc_node n) {
   (void)fe;
   lbm_value v = node_val(n);
   if (lbm_is_symbol_nil(v) || lbm_is_cons(v)) return LBMC_NODE_LIST;
-  if (lbm_is_symbol(v)) return sym_str(v) ? LBMC_NODE_SYMBOL : LBMC_NODE_OTHER;
+  if (lbm_is_symbol(v)) return LBMC_NODE_SYMBOL;
   if (lbm_is_number(v)) return LBMC_NODE_NUMBER;
   return LBMC_NODE_OTHER;    /* strings, arrays: literal data */
 }

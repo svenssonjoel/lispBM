@@ -226,7 +226,9 @@ static lbmc_kind_t kind_of(comp_t *c, lbmc_node n) {
 }
 
 static const char *sym_name(comp_t *c, lbmc_node n, size_t *len) {
-  return c->ast->symbol_name(c->fe, n, len);
+  const char *s = c->ast->symbol_name(c->fe, n, len);
+  if (!s || *len == 0) fail(c, LBMC_UNSUPPORTED_FORM, n);
+  return s;
 }
 
 static bool name_eq(const char *a, size_t alen, const char *b) {
