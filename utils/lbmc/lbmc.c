@@ -1424,6 +1424,15 @@ static void fill_pattern(comp_t *c, lbmc_node pat) {
   lbmc_node *ps;
   unsigned int n = list_elems(c, pat, &ps);
   for (unsigned int i = 0; i < n; i ++) {
+    /* Interpreter requires a cons cell at each pattern element; car/cdr
+       raise type_error on non-lists, so reject nil explicitly. */
+    transient(c, 4);
+    size_t ok = emit_jump(c, LBM_BC_JMP_NNIL_KEEP);
+    adjust(c, -1);
+    emit1(c, LBM_BC_PUSH_I8, 0);
+    adjust(c, 1);
+    emit0(c, LBM_BC_CAR);
+    patch_jump(c, ok, here(c));
     emit0(c, LBM_BC_DUP);
     adjust(c, 1);
     emit0(c, LBM_BC_CAR);
