@@ -1893,6 +1893,7 @@ static void comp_assign(comp_t *c, lbmc_node op, lbmc_node var, lbmc_node val, b
   if (kind_of(c, var) != LBMC_NODE_SYMBOL) fail(c, LBMC_SYNTAX, op);
   size_t len;
   const char *name = sym_name(c, var, &len);
+  if (is_pending(c, name, len)) fail(c, LBMC_UNSUPPORTED_FORM, var);
   binding_t *b = lookup(c, name, len);
   if (b && b->kind != BIND_LOCAL) fail(c, LBMC_HYGIENE, var);
   if (!b && builtin(name, len)) fail(c, LBMC_SYNTAX, var);
@@ -2598,6 +2599,7 @@ static void comp_void(comp_t *c, lbmc_node n) {
         if (name_eq(name, len, "setq") && k == 3 && kind_of(c, e[1]) == LBMC_NODE_SYMBOL) {
           size_t vlen;
           const char *vname = sym_name(c, e[1], &vlen);
+          if (is_pending(c, vname, vlen)) fail(c, LBMC_UNSUPPORTED_FORM, e[1]);
           binding_t *vb = lookup(c, vname, vlen);
           /* comp() can grow c->scope, which moves vb */
           unsigned int vslot = vb ? vb->slot : 0;
