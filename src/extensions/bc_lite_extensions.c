@@ -371,6 +371,7 @@ static int bind_local(lite_t *c, lbm_value v) {
 /* Expressions                                                        */
 
 static void comp(lite_t *c, lbm_value e, bool tail);
+static bool may_set(lbm_value e, lbm_value s, unsigned depth);
 
 static void finish(lite_t *c, bool tail) {
   if (tail) {
@@ -552,6 +553,8 @@ static void comp_body(lite_t *c, lbm_value l, bool tail) {
     bool last = !lbm_is_cons(lbm_cdr(l));
     if (lbm_is_cons(x) && lbm_car(x) == ENC_SYM(SYM_PROGN_VAR)) {
       if (last || list_len(c, x) != 3) { fail(c, "var"); return; }
+      /* The interpreter binds the name before it evaluates the value. */
+      if (may_set(nth(x, 2), nth(x, 1), 0)) { fail(c, "setq of pending binding"); return; }
       comp(c, nth(x, 2), false);
       int slot = bind_local(c, nth(x, 1));
       emit_set_local(c, (unsigned)slot);
@@ -571,6 +574,10 @@ static void bind_let_list(lite_t *c, lbm_value bs) {
   for (; lbm_is_cons(bs); bs = lbm_cdr(bs)) {
     lbm_value b = lbm_car(bs);
     if (list_len(c, b) != 2) { fail(c, "let"); return; }
+    /* The interpreter binds all the names before it evaluates the values. */
+    for (lbm_value r = bs; lbm_is_cons(r); r = lbm_cdr(r)) {
+      if (may_set(nth(b, 1), lbm_car(lbm_car(r)), 0)) { fail(c, "setq of pending binding"); return; }
+    }
     comp(c, nth(b, 1), false);
     int slot = bind_local(c, lbm_car(b));
     emit_set_local(c, (unsigned)slot);
