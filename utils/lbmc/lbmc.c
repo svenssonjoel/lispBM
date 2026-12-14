@@ -1994,9 +1994,9 @@ static loop_t *loop_begin(comp_t *c, bool foreach, bool void_loop) {
   memset(l, 0, sizeof(*l));
   l->base_depth = (unsigned int)c->depth;
   l->void_loop = void_loop;
-  push_binding(c, "res", 3, BIND_POISON);
-  push_binding(c, "loop", 4, BIND_POISON);
-  if (foreach) push_binding(c, "rst", 3, BIND_POISON);
+  push_binding(c, "a01", 3, BIND_POISON);
+  push_binding(c, "a02", 3, BIND_POISON);
+  if (foreach) push_binding(c, "a04", 3, BIND_POISON);
   push_binding(c, "break", 5, BIND_BREAK)->loop = l;
   return l;
 }
