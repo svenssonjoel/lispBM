@@ -447,6 +447,7 @@ static void emit_push_const(comp_t *c, unsigned int ci) {
 
 static void comp(comp_t *c, lbmc_node n, bool tail);
 static void comp_void(comp_t *c, lbmc_node n);
+static bool env_dependent(const char *name, size_t len);
 
 static void finish(comp_t *c, bool tail) {
   if (tail) {
@@ -479,6 +480,7 @@ static void comp_symbol(comp_t *c, lbmc_node n) {
   }
   if (name_eq(name, len, "nil")) { emit0(c, LBM_BC_PUSH_NIL); adjust(c, 1); return; }
   if (name_eq(name, len, "t"))   { emit0(c, LBM_BC_PUSH_T);   adjust(c, 1); return; }
+  if (env_dependent(name, len) || name_eq(name, len, "setq")) fail(c, LBMC_ENV_DEPENDENT, n);
   if (builtin(name, len) || classify(c, name, len) == LBMC_SYM_EXTENSION) {
     /* built-in and extension symbols evaluate to themselves */
     emit_push_const(c, const_sym(c, name, len, n));
