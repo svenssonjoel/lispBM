@@ -226,6 +226,10 @@ static node_t *parse(parser_t *p) {
     if (lbmc_parse_number(s, len, &num)) {
       n = new_node(LBMC_NODE_NUMBER);
       n->num = num;
+    } else if ((s[0] >= '0' && s[0] <= '9') ||
+               (s[0] == '-' && len > 1 && ((s[1] >= '0' && s[1] <= '9') || s[1] == '.'))) {
+      p->err = "invalid number literal";
+      return NULL;
     } else {
       n = new_node(LBMC_NODE_SYMBOL);
       n->name = s;
@@ -337,18 +341,33 @@ static bool sk_begin(void *o, const char *name, size_t len) {
   return true;
 }
 
-/* The LispBM reader has no exponent notation, so floats are written in
-   plain decimal with enough fractional digits for sig significant
-   digits (9 for f32 and 17 for f64 round-trip exactly). */
-static void fmt_real(char *buf, size_t n, double v, int sig, const char *suffix) {
+/* Format a float for the LispBM reader (tok_double accepts plain decimal
+   or e<digits>/e-<digits> without '+' and up to 127 chars). sig significant
+   digits (9 for f32, 17 for f64) round-trip exactly. */
+static bool fmt_real(char *buf, size_t n, double v, int sig, const char *suffix) {
+  if (isnan(v)) return false;
+  if (isinf(v)) {
+    snprintf(buf, n, "%s1.0e%s%s", signbit(v) ? "-" : "",
+             sig <= 9 ? "40" : "400", suffix);
+    return true;
+  }
   if (v == 0.0) {
-    snprintf(buf, n, "0.0%s", suffix);
-    return;
+    snprintf(buf, n, "%s0.0%s", signbit(v) ? "-" : "", suffix);
+    return true;
   }
   int e = (int)floor(log10(fabs(v)));
-  int prec = sig - 1 - e;
-  if (prec < 1) prec = 1;
-  snprintf(buf, n, "%.*f%s", prec, v, suffix);
+  if (e >= -4 && e < 15) {
+    int prec = sig - 1 - e;
+    if (prec < 1) prec = 1;
+    snprintf(buf, n, "%.*f%s", prec, v, suffix);
+    return true;
+  }
+  char tmp[64];
+  snprintf(tmp, sizeof(tmp), "%.*e", sig - 1, v);
+  char *plus = strstr(tmp, "e+");
+  if (plus) memmove(plus + 1, plus + 2, strlen(plus + 2) + 1);
+  snprintf(buf, n, "%s%s", tmp, suffix);
+  return true;
 }
 
 static bool sk_number(void *o, const lbmc_number_t *v) {
@@ -361,8 +380,8 @@ static bool sk_number(void *o, const lbmc_number_t *v) {
   case LBMC_NUM_U32:  snprintf(buf, sizeof(buf), "%lluu32", (unsigned long long)v->v.u); break;
   case LBMC_NUM_I64:  snprintf(buf, sizeof(buf), "%lldi64", (long long)v->v.i); break;
   case LBMC_NUM_U64:  snprintf(buf, sizeof(buf), "%lluu64", (unsigned long long)v->v.u); break;
-  case LBMC_NUM_F32:  fmt_real(buf, sizeof(buf), (double)v->v.f, 9, "f32"); break;
-  case LBMC_NUM_F64:  fmt_real(buf, sizeof(buf), v->v.d, 17, "f64"); break;
+  case LBMC_NUM_F32:  if (!fmt_real(buf, sizeof(buf), (double)v->v.f, 9, "f32")) return false; break;
+  case LBMC_NUM_F64:  if (!fmt_real(buf, sizeof(buf), v->v.d, 17, "f64")) return false; break;
   }
   return cappend((sink_t*)o, buf, strlen(buf));
 }
