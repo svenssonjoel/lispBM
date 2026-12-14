@@ -762,10 +762,11 @@ static void comp_loopfor(lite_t *c, lbm_value e, unsigned k, bool tail) {
       !may_set(cond, itv, 0) && !may_set(body, itv, 0)) {
     lbm_value k1 = nth(upd, 1), k2 = nth(upd, 2);
     lbm_value kv = k1 == itv ? k2 : (uh == ENC_SYM(SYM_ADD) && k2 == itv ? k1 : ENC_SYM_NIL);
-    int step = lbm_type_of(kv) == LBM_TYPE_I ? (int)lbm_dec_i(kv) : 1000;
+    /* lbm_dec_i is narrower than lbm_int, so the negation cannot overflow. */
+    lbm_int step = lbm_type_of(kv) == LBM_TYPE_I ? lbm_dec_i(kv) : 1000;
     if (uh == ENC_SYM(SYM_SUB)) step = -step;
     if (step >= -128 && step <= 127 &&
-        counted_loop(c, (unsigned)it, step, nth(cond, 2), ch == ENC_SYM(SYM_LEQ), body, &jf)) {
+        counted_loop(c, (unsigned)it, (int)step, nth(cond, 2), ch == ENC_SYM(SYM_LEQ), body, &jf)) {
       loop_end(c, jf, mark, tail);
       return;
     }
