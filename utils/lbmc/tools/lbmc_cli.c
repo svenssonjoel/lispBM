@@ -352,7 +352,7 @@ typedef struct {
   const char *code_sym;
   char   *consts;    /* constant text, accumulated */
   size_t  clen, ccap;
-  char    name[256];
+  char    name[257];
   bool    disasm;
   bool    verbose;
 } sink_t;
