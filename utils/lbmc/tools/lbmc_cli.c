@@ -196,9 +196,26 @@ static node_t *parse(parser_t *p) {
     /* byte array or [| lisp array |] literal: kept verbatim */
     int depth = 0;
     do {
-      if (peek(p) == '[') depth ++;
-      if (peek(p) == ']') depth --;
-      adv(p);
+      int c = peek(p);
+      if (c == '"') {
+        adv(p);
+        while (peek(p) != -1 && peek(p) != '"') {
+          if (peek(p) == '\\') adv(p);
+          if (peek(p) != -1) adv(p);
+        }
+        if (peek(p) != '"') { p->err = "unterminated string"; return NULL; }
+        adv(p);
+      } else if (c == ';') {
+        while (peek(p) != -1 && peek(p) != '\n') adv(p);
+      } else if (c == '\\' && p->pos + 2 < p->len && p->text[p->pos + 1] == '#') {
+        adv(p); adv(p);
+        if (peek(p) == '\\' && p->pos + 1 < p->len) adv(p);
+        if (peek(p) != -1) adv(p);
+      } else {
+        if (c == '[') depth ++;
+        if (c == ']') depth --;
+        adv(p);
+      }
     } while (depth > 0 && peek(p) != -1);
     if (depth) { p->err = "unterminated array"; return NULL; }
     n = new_node(LBMC_NODE_OTHER);
@@ -211,12 +228,19 @@ static node_t *parse(parser_t *p) {
       adv(p);
       int e = peek(p);
       switch (e) {
-      case 'n': val = '\n'; break;
-      case 't': val = '\t'; break;
-      case 'r': val = '\r'; break;
-      case '0': val = 0;    break;
+      case '0':  val = 0;    break;
+      case 'a':  val = '\a'; break;
+      case 'b':  val = '\b'; break;
+      case 't':  val = '\t'; break;
+      case 'n':  val = '\n'; break;
+      case 'v':  val = '\v'; break;
+      case 'f':  val = '\f'; break;
+      case 'r':  val = '\r'; break;
+      case 'e':  val = 27;   break;
+      case 's':  val = 32;   break;
+      case '"':  val = '"';  break;
       case '\\': val = '\\'; break;
-      case '"': val = '"';  break;
+      case 'd':  val = 127;  break;
       default: p->err = "unknown character escape"; return NULL;
       }
     } else {
