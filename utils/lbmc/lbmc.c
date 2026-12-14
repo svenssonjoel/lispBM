@@ -495,15 +495,33 @@ static void comp_args(comp_t *c, lbmc_node *e, unsigned int k) {
   for (unsigned int i = 0; i < k; i ++) comp(c, e[i], false);
 }
 
-/* The VM puts the extra arguments in rest_slot. (rest-args n) is ix, as in
-   the evaluator; other argument counts are left to it. */
+/* The VM puts the extra arguments in rest_slot. (rest-args n) indexes it
+   when n is a number and returns the full list otherwise, as apply_rest_args
+   does; other argument counts are left to the evaluator. */
 static void comp_rest_args(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
   if (c->rest_slot < 0 || k > 2) fail(c, LBMC_ENV_DEPENDENT, e[0]);
   emit_slot_op(c, LBM_BC_GET_LOCAL, (unsigned int)c->rest_slot);
   if (k == 2) {
     comp(c, e[1], false);
-    emit2(c, LBM_BC_CALL_FUND, const_sym(c, "ix", 2, e[0]), 2);
-    adjust(c, -1);
+    if (kind_of(c, e[1]) == LBMC_NODE_NUMBER) {
+      emit2(c, LBM_BC_CALL_FUND, const_sym(c, "ix", 2, e[0]), 2);
+      adjust(c, -1);
+    } else {
+      emit0(c, LBM_BC_DUP);
+      adjust(c, 1);
+      emit2(c, LBM_BC_CALL_FUND, const_sym(c, "number?", 7, e[0]), 1);
+      size_t not_num = emit_jump(c, LBM_BC_JMP_NIL);
+      adjust(c, -1);
+      int d_arg = c->depth;
+      emit2(c, LBM_BC_CALL_FUND, const_sym(c, "ix", 2, e[0]), 2);
+      adjust(c, -1);
+      size_t done = emit_jump(c, LBM_BC_JMP);
+      place_label(c, not_num);
+      c->depth = d_arg;
+      emit0(c, LBM_BC_POP);
+      adjust(c, -1);
+      place_label(c, done);
+    }
   }
   finish(c, tail);
 }
