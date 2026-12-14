@@ -709,6 +709,7 @@ static bool pattern_binds(comp_t *c, lbmc_node pat, const char *name, size_t len
   lbmc_node *ps;
   unsigned int n = list_elems(c, pat, &ps);
   for (unsigned int i = 0; i < n; i ++) {
+    if (is_sym(c, ps[i], ".")) continue;
     if (pattern_binds(c, ps[i], name, len)) { c->rec --; return true; }
   }
   c->rec --;
@@ -1413,13 +1414,21 @@ static bool skip_in_pattern(comp_t *c, lbmc_node n) {
 
 static void bind_pattern(comp_t *c, lbmc_node pat) {
   if (kind_of(c, pat) == LBMC_NODE_SYMBOL) {
+    if (is_sym(c, pat, ".")) fail(c, LBMC_SYNTAX, pat);
     if (!skip_in_pattern(c, pat)) bind_local(c, pat);
     return;
   }
   if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, pat);
   lbmc_node *ps;
   unsigned int n = list_elems(c, pat, &ps);
-  for (unsigned int i = 0; i < n; i ++) bind_pattern(c, ps[i]);
+  for (unsigned int i = 0; i < n; i ++) {
+    if (is_sym(c, ps[i], ".")) {
+      if (i == 0 || i != n - 2) fail(c, LBMC_SYNTAX, ps[i]);
+      bind_pattern(c, ps[i + 1]);
+      break;
+    }
+    bind_pattern(c, ps[i]);
+  }
   c->rec --;
 }
 
@@ -1440,6 +1449,12 @@ static void fill_pattern(comp_t *c, lbmc_node pat) {
   lbmc_node *ps;
   unsigned int n = list_elems(c, pat, &ps);
   for (unsigned int i = 0; i < n; i ++) {
+    if (is_sym(c, ps[i], ".")) {
+      if (i == 0 || i != n - 2) fail(c, LBMC_SYNTAX, ps[i]);
+      fill_pattern(c, ps[i + 1]);
+      c->rec --;
+      return;
+    }
     /* Interpreter requires a cons cell at each pattern element; car/cdr
        raise type_error on non-lists, so reject nil explicitly. */
     size_t ok = emit_jump(c, LBM_BC_JMP_NNIL_KEEP);
