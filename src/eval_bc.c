@@ -609,8 +609,8 @@ static BC_NOINLINE BC_OPT_SIZE bc_verify_t verify_chunk(const lbm_bc_t *bc, int 
   static uint16_t wl_buf[LBM_BC_VERIFY_WL_CAP(BC_VERIFY_STACK_BUF)];
   uint8_t *depth = stack_buf;
   uint8_t *tfloor = NULL;
-  uint16_t *wl = wl_buf;
   bool heap_buf = clen > BC_VERIFY_STACK_BUF;
+  uint16_t *wl = heap_buf ? NULL : wl_buf;
   bool heap_tfloor = false;
   if (heap_buf) {
     depth = (uint8_t *)lbm_malloc(clen);
