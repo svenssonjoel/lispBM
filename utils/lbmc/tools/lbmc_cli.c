@@ -490,14 +490,20 @@ static lbmc_reason_t compile_thread(const lbmc_ast_api_t *api, fe_t *fe, const n
 static void *c_alloc(void *ctx, size_t n) { (void)ctx; return malloc(n); }
 static void c_free(void *ctx, void *p) { (void)ctx; free(p); }
 
-/* Record (define x (macro ...)) and (defmacro x ...) as macros. */
+/* Record (define/def x (macro ...)) and (defmacro x ...) as macros. */
 static void note_macros(fe_t *fe, const node_t *f) {
-  if (f->kind != LBMC_NODE_LIST || f->nelems < 3) return;
+  if (f->kind != LBMC_NODE_LIST || f->nelems < 2) return;
   const node_t *h = f->elems[0];
-  if (h->kind != LBMC_NODE_SYMBOL || f->elems[1]->kind != LBMC_NODE_SYMBOL) return;
+  if (h->kind != LBMC_NODE_SYMBOL) return;
+  if (h->name_len == 5 && memcmp(h->name, "progn", 5) == 0) {
+    for (size_t i = 1; i < f->nelems; i ++) note_macros(fe, f->elems[i]);
+    return;
+  }
+  if (f->nelems < 3 || f->elems[1]->kind != LBMC_NODE_SYMBOL) return;
   bool is_macro = false;
   if (h->name_len == 8 && memcmp(h->name, "defmacro", 8) == 0) is_macro = true;
-  if (h->name_len == 6 && memcmp(h->name, "define", 6) == 0 &&
+  if (((h->name_len == 6 && memcmp(h->name, "define", 6) == 0) ||
+       (h->name_len == 3 && memcmp(h->name, "def", 3) == 0)) &&
       f->elems[2]->kind == LBMC_NODE_LIST && f->elems[2]->nelems > 0) {
     const node_t *v = f->elems[2]->elems[0];
     if (v->kind == LBMC_NODE_SYMBOL && v->name_len == 5 && memcmp(v->name, "macro", 5) == 0)
@@ -608,10 +614,11 @@ int main(int argc, char **argv) {
                      sk_list_begin, sk_list_end };
   lbmc_env_t env = { c_alloc, c_free, NULL, 200 };
 
+  for (size_t fi = 0; fi < nforms; fi ++) note_macros(&fe, forms[fi]);
+
   unsigned int compiled = 0, total = 0;
   for (size_t fi = 0; fi < nforms; fi ++) {
     node_t *form = forms[fi];
-    note_macros(&fe, form);
     if (quasi[fi]) {
       sk_passthrough(&sink, form, LBMC_UNSUPPORTED_FORM, (lbmc_node)quasi[fi]);
       continue;
