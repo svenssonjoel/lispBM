@@ -1277,7 +1277,14 @@ static void comp_recv(comp_t *c, lbmc_node *e, unsigned int k, bool tail, bool t
   adjust(c, 1);
   if (to) {
     push_datum(c, e[0]);
+    /* Quote the evaluated timeout so eval does not evaluate it a second time. */
+    emit_push_const(c, const_sym(c, "quote", 5, e[0]));
     comp(c, e[1], false);
+    emit0(c, LBM_BC_PUSH_NIL);
+    adjust(c, 1);
+    emit0(c, LBM_BC_CONS);
+    emit0(c, LBM_BC_CONS);
+    adjust(c, -2);
   }
   emit_push_const(c, add_const(c, &q, e[0]));
   if (to) {
