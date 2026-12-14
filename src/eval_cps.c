@@ -2197,6 +2197,12 @@ static void eval_cond(eval_context_t *ctx) {
 }
 
 static void eval_app_cont(eval_context_t *ctx) {
+  // Only valid on the DONE that advance_ctx pushes for the form
+  // apply_eval_program appends, which has a continuation below it.
+  if (ctx->K.sp < 2 || ctx->K.data[ctx->K.sp - 1] != DONE) {
+    lbm_set_error_reason(lbm_error_str_not_applicable);
+    ERROR_AT_CTX(ENC_SYM_EERROR, ENC_SYM_APP_CONT);
+  }
   stack_drop(ctx, 1);
   ctx->app_cont = true;
 }
@@ -3678,25 +3684,29 @@ static void application(eval_context_t *ctx, lbm_value *fun_args, lbm_uint arg_c
 
   lbm_uint fun_val = lbm_dec_sym(fun);
   lbm_uint fun_kind = SYMBOL_KIND(fun_val);
+  lbm_uint ix = SYMBOL_IX(fun_val);
 
   switch (fun_kind) {
   case SYMBOL_KIND_EXTENSION:
-    call_fptr(extension_table[SYMBOL_IX(fun_val)].fptr, fun_args, arg_count, ctx);
+    if (ix >= lbm_get_max_extensions()) break;
+    call_fptr(extension_table[ix].fptr, fun_args, arg_count, ctx);
     (void)handle_blocking_extension();
-    break;
+    return;
   case SYMBOL_KIND_FUNDAMENTAL:
-    call_fptr(fundamental_table[SYMBOL_IX(fun_val)], fun_args, arg_count, ctx);
-    break;
+    if (ix >= lbm_num_fundamentals) break;
+    call_fptr(fundamental_table[ix], fun_args, arg_count, ctx);
+    return;
   case SYMBOL_KIND_APPFUN:
-    fun_table[SYMBOL_IX(fun_val)](&fun_args[1], arg_count, ctx);
-    break;
+    if (ix >= sizeof(fun_table) / sizeof(fun_table[0])) break;
+    fun_table[ix](&fun_args[1], arg_count, ctx);
+    return;
   default:
-    // Symbols that are "special" but not in the way caught above
-    // ends up here.
-    lbm_set_error_reason("Symbol does not represent a function");
-    ERROR_AT_CTX(ENC_SYM_EERROR,fun_args[0]);
     break;
   }
+  // Symbols that are "special", or past the end of their table,
+  // end up here.
+  lbm_set_error_reason("Symbol does not represent a function");
+  ERROR_AT_CTX(ENC_SYM_EERROR,fun_args[0]);
 }
 
 // cont_cloure_application_args
@@ -5941,8 +5951,8 @@ static void evaluation_step(void){
     lbm_value h = cell->car;
     // Shortcut for fundamental (and self-evaluating) operations.
     if (lbm_is_symbol(h) && h < ENC_SYM(RUNTIME_SYMBOLS_START)) {
-      if ((h & ENC_SPECIAL_FORMS_MASK) == ENC_SPECIAL_FORMS_BIT) {
-        lbm_uint eval_index = lbm_dec_sym(h) & SPECIAL_FORMS_INDEX_MASK;
+      lbm_uint eval_index = lbm_dec_sym(h) - SPECIAL_FORMS_START;
+      if (eval_index <= SPECIAL_FORMS_END - SPECIAL_FORMS_START) {
         evaluators[eval_index](ctx);
         return;
       }
@@ -5992,7 +6002,8 @@ static void apply_apply(lbm_value *args, lbm_uint nargs, eval_context_t *ctx) {
     stack_drop(ctx, (unsigned int)nargs+1);
 
     if (lbm_is_symbol(fun)) {
-      if ((fun & ENC_SPECIAL_FORMS_MASK) == ENC_SPECIAL_FORMS_BIT) {
+      lbm_uint eval_index = lbm_dec_sym(fun) - SPECIAL_FORMS_START;
+      if (eval_index <= SPECIAL_FORMS_END - SPECIAL_FORMS_START) {
         // Since the special form evaluators are responsible for conditionally
         // evaluating their arguments there is no easy way to prevent them
         // evaluating their arguments. Therefore we compromise and allow them to do
@@ -6004,7 +6015,6 @@ static void apply_apply(lbm_value *args, lbm_uint nargs, eval_context_t *ctx) {
         // form, i.e. including the function symbol.
         lbm_value fun_and_args = cons_with_gc(fun, arg_list, ENC_SYM_NIL);
         ctx->curr_exp = fun_and_args;
-        lbm_uint eval_index = lbm_dec_sym(fun) & SPECIAL_FORMS_INDEX_MASK;
         evaluators[eval_index](ctx);
         return;
       } else { // lbm_is_symbol(fun)
@@ -6308,9 +6318,9 @@ void lbm_eval_apply_stacked(eval_context_t *ctx, lbm_uint argc) {
   lbm_uint base = ctx->K.sp - argc - 1;
   lbm_value fun = K[base];
 
-  // Built-in function symbols: apply directly from the stack.
-  if (lbm_is_symbol(fun) &&
-      (fun & ENC_SPECIAL_FORMS_MASK) != ENC_SPECIAL_FORMS_BIT) {
+  // Symbol callees go directly through application(), matching
+  // cont_application_start (special-form symbols are rejected there).
+  if (lbm_is_symbol(fun)) {
     application(ctx, &K[base], argc);
     return;
   }

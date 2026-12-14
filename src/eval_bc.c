@@ -159,7 +159,6 @@ _Static_assert(LBM_BC_MAX_STACK + FRAME_HDR_SIZE <= 255u, "frame_need is a byte"
 
 static const char *bc_error_str_malformed = "Malformed bytecode.";
 
-extern const lbm_uint lbm_num_fundamentals;      // fundamental.c
 extern const char *lbm_error_str_variable_not_bound;  // eval_cps.c
 extern const char *lbm_error_str_built_in;            // eval_cps.c
 
