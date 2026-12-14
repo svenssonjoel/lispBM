@@ -2485,7 +2485,7 @@ static BC_OPT_SIZE void bc_dispatch_entry(eval_context_t *ctx, lbm_uint fp0, lbm
   bc_run_fast(ctx, bc, fp0, pc0);
 }
 
-BC_OPT_SIZE void lbm_bc_enter(eval_context_t *ctx, lbm_uint argc) {
+BC_OPT_SIZE void lbm_bc_enter(eval_context_t *ctx, lbm_uint argc, bool defer) {
   bc_gcache_flush();
   lbm_uint *K = ctx->K.data;
   lbm_uint base = ctx->K.sp - argc - 1u;
@@ -2498,6 +2498,11 @@ BC_OPT_SIZE void lbm_bc_enter(eval_context_t *ctx, lbm_uint argc) {
   move_down(&K[base], &K[base + 1], argc);
   ctx->K.sp = push_frame(ctx, fun, bc, base, argc,
                          lbm_enc_u(0), lbm_enc_u(0), ENC_SYM_NIL);
+  if (defer) {
+    ctx->K.sp = push_exit_record(ctx, ctx->K.sp, 0, base, base + bc->nlocals, LBM_BC_CONTINUE);
+    ctx->app_cont = true;
+    return;
+  }
   bc_run_fast(ctx, bc, base, 0);
 }
 

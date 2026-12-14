@@ -3871,7 +3871,7 @@ static void cont_bc_application_args(eval_context_t *ctx) {
     ctx->curr_exp = cell->car;
   } else {
     stack_drop(ctx, 2);
-    lbm_bc_enter(ctx, lbm_dec_u(count));
+    lbm_bc_enter(ctx, lbm_dec_u(count), false);
   }
 }
 #endif
@@ -6100,7 +6100,7 @@ static void apply_apply(lbm_value *args, lbm_uint nargs, eval_context_t *ctx) {
         arg_count++;
         current = cell->cdr;
       }
-      lbm_bc_enter(ctx, arg_count);
+      lbm_bc_enter(ctx, arg_count, true);
       return;
 #endif
     } else {
