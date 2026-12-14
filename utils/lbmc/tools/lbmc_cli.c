@@ -476,7 +476,8 @@ static lbmc_reason_t compile_thread(const lbmc_ast_api_t *api, fe_t *fe, const n
       for (size_t i = 0; i < stk->nelems; i ++) {
         fprintf(sink->out, "%.*s ", (int)stk->elems[i]->src_len, stk->elems[i]->src);
       }
-    } else {
+    } else if (!(stk->kind == LBMC_NODE_SYMBOL && stk->name_len == 3 &&
+                 memcmp(stk->name, "nil", 3) == 0)) {
       fprintf(sink->out, "%.*s ", (int)stk->src_len, stk->src);
     }
     fprintf(sink->out, "%s)\n", name);

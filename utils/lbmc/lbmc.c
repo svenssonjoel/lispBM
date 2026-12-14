@@ -814,7 +814,8 @@ static void comp_lambda(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
 static void comp_loopwhile_thd(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
   if (k != 4) fail(c, LBMC_SYNTAX, e[0]);
   lbmc_node *stk = &e[1];
-  unsigned int argc = kind_of(c, e[1]) == LBMC_NODE_LIST ? list_elems(c, e[1], &stk) : 1;
+  unsigned int argc = is_sym(c, e[1], "nil") ? 0 :
+                      kind_of(c, e[1]) == LBMC_NODE_LIST ? list_elems(c, e[1], &stk) : 1;
   comp_args(c, stk, argc);
   /* After the arguments: caps points into c->scope, which comp() can grow */
   binding_t **caps = NULL;
