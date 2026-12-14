@@ -655,16 +655,22 @@ static bool sym_named(comp_t *c, lbmc_node n, const char *name, size_t len) {
 
 /* (setq name ..), (set 'name ..) or (setvar 'name ..) anywhere in n */
 static bool sets_name(comp_t *c, lbmc_node n, const char *name, size_t len) {
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
   lbmc_iter_t it;
-  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) return false;
+  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) {
+    c->rec --;
+    return false;
+  }
   lbmc_node e[2];
   unsigned int k = 0;
   lbmc_node x;
   while (c->ast->list_next(c->fe, &it, &x)) {
+    if (k == 0 && is_sym(c, x, "quote")) { c->rec --; return false; }
     if (k < 2) e[k] = x;
     k ++;
-    if (sets_name(c, x, name, len)) return true;
+    if (sets_name(c, x, name, len)) { c->rec --; return true; }
   }
+  c->rec --;
   if (k < 2) return false;
   lbmc_node target = e[1];
   if (is_sym(c, e[0], "set") || is_sym(c, e[0], "setvar")) {
@@ -683,11 +689,13 @@ static bool sets_name(comp_t *c, lbmc_node n, const char *name, size_t len) {
 /* True if the pattern pat binds name. */
 static bool pattern_binds(comp_t *c, lbmc_node pat, const char *name, size_t len) {
   if (kind_of(c, pat) == LBMC_NODE_SYMBOL) return sym_named(c, pat, name, len);
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, pat);
   lbmc_node *ps;
   unsigned int n = list_elems(c, pat, &ps);
   for (unsigned int i = 0; i < n; i ++) {
-    if (pattern_binds(c, ps[i], name, len)) return true;
+    if (pattern_binds(c, ps[i], name, len)) { c->rec --; return true; }
   }
+  c->rec --;
   return false;
 }
 
@@ -717,12 +725,15 @@ static bool is_pending(comp_t *c, const char *name, size_t len) {
    ways is left to the interpreter. */
 static void find_captures(comp_t *c, lbmc_node n, lbmc_node params,
                           binding_t ***caps, unsigned int *ncaps, unsigned int *cap) {
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
   lbmc_iter_t it;
   lbmc_node x;
   if (kind_of(c, n) == LBMC_NODE_LIST && c->ast->list_begin(c->fe, n, &it)) {
     while (c->ast->list_next(c->fe, &it, &x)) find_captures(c, x, params, caps, ncaps, cap);
+    c->rec --;
     return;
   }
+  c->rec --;
   if (kind_of(c, n) != LBMC_NODE_SYMBOL) return;
   size_t len;
   const char *name = sym_name(c, n, &len);
@@ -812,21 +823,28 @@ static void comp_loopwhile_thd(comp_t *c, lbmc_node *e, unsigned int k, bool tai
 }
 
 static bool has_unsafe_var_mutation(comp_t *c, lbmc_node n, const char *name, size_t len) {
-  if (sets_name(c, n, name, len)) return true;
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
+  if (sets_name(c, n, name, len)) { c->rec --; return true; }
   lbmc_iter_t it;
-  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) return false;
+  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) {
+    c->rec --;
+    return false;
+  }
   lbmc_node x;
   bool first = true;
   while (c->ast->list_next(c->fe, &it, &x)) {
     if (first) {
       first = false;
+      if (is_sym(c, x, "quote")) { c->rec --; return false; }
       if (is_sym(c, x, "set") || is_sym(c, x, "setvar") ||
           is_sym(c, x, "eval") || is_sym(c, x, "eval-program")) {
+        c->rec --;
         return true;
       }
     }
-    if (has_unsafe_var_mutation(c, x, name, len)) return true;
+    if (has_unsafe_var_mutation(c, x, name, len)) { c->rec --; return true; }
   }
+  c->rec --;
   return false;
 }
 
@@ -1127,6 +1145,7 @@ static void comp_list_pattern(comp_t *c, lbmc_node *ps, unsigned int n, unsigned
    match does, and pops it. Jumps to miss on a mismatch. Binders become
    locals. */
 static void comp_pattern(comp_t *c, lbmc_node p, size_t miss) {
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, p);
   lbmc_node *ps = NULL;
   unsigned int n = kind_of(c, p) == LBMC_NODE_LIST ? list_elems(c, p, &ps) : 0;
   if (n >= 2 && is_sym(c, ps[0], "?")) {
@@ -1144,6 +1163,7 @@ static void comp_pattern(comp_t *c, lbmc_node p, size_t miss) {
     adjust(c, -1);
     jump_if_nil(c, miss);
   }
+  c->rec --;
 }
 
 /* Match local v directly against pattern p without copying into an
@@ -1240,16 +1260,19 @@ static void comp_match(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
 
 /* The binders of pattern p, as comp_pattern finds them. */
 static void pattern_vars(comp_t *c, lbmc_node p, lbmc_node **vs, unsigned int *nvs, unsigned int *cap) {
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, p);
   lbmc_node *ps = NULL;
   unsigned int n = kind_of(c, p) == LBMC_NODE_LIST ? list_elems(c, p, &ps) : 0;
   for (unsigned int i = 0; i < n; i ++) {
     if (n - i >= 2 && is_sym(c, ps[i], "?")) {
       *vs = (lbmc_node*)grow(c, *vs, sizeof(lbmc_node), *nvs, cap, *nvs + 1);
       (*vs)[(*nvs)++] = ps[i + 1];
+      c->rec --;
       return;
     }
     pattern_vars(c, ps[i], vs, nvs, cap);
   }
+  c->rec --;
 }
 
 
@@ -1375,9 +1398,11 @@ static void bind_pattern(comp_t *c, lbmc_node pat) {
     if (!skip_in_pattern(c, pat)) bind_local(c, pat);
     return;
   }
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, pat);
   lbmc_node *ps;
   unsigned int n = list_elems(c, pat, &ps);
   for (unsigned int i = 0; i < n; i ++) bind_pattern(c, ps[i]);
+  c->rec --;
 }
 
 /* Pops the value into the locals of bind_pattern. */
@@ -1393,6 +1418,7 @@ static void fill_pattern(comp_t *c, lbmc_node pat) {
     }
     return;
   }
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, pat);
   lbmc_node *ps;
   unsigned int n = list_elems(c, pat, &ps);
   for (unsigned int i = 0; i < n; i ++) {
@@ -1404,6 +1430,7 @@ static void fill_pattern(comp_t *c, lbmc_node pat) {
   }
   emit0(c, LBM_BC_POP);
   adjust(c, -1);
+  c->rec --;
 }
 
 /* --- Private unaliased f32 accumulator analysis ------------------------- */
@@ -1464,7 +1491,7 @@ static bool match_madd_local(comp_t *c, lbmc_node n, const char *x, size_t xlen,
 
 static bool priv_f32_mentions_or_env(comp_t *c, lbmc_node n, const char *x, size_t xlen,
                                      int depth) {
-  if (depth > 256) return true;
+  if (c->rec + (unsigned int)depth >= c->env->max_depth) return true;
   if (kind_of(c, n) == LBMC_NODE_SYMBOL) return sym_named(c, n, x, xlen);
   lbmc_iter_t it;
   if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) return false;
@@ -1484,7 +1511,8 @@ static bool priv_f32_mentions_or_env(comp_t *c, lbmc_node n, const char *x, size
   return false;
 }
 
-static bool priv_f32_pat_conflicts(comp_t *c, lbmc_node pat, const char *x, size_t xlen) {
+static bool priv_f32_pat_conflicts(comp_t *c, lbmc_node pat, const char *x, size_t xlen, int depth) {
+  if (c->rec + (unsigned int)depth >= c->env->max_depth) return true;
   if (kind_of(c, pat) == LBMC_NODE_SYMBOL) {
     return sym_named(c, pat, x, xlen) ||
            is_sym(c, pat, "looprange") || is_sym(c, pat, "loopfor") ||
@@ -1494,7 +1522,7 @@ static bool priv_f32_pat_conflicts(comp_t *c, lbmc_node pat, const char *x, size
   if (kind_of(c, pat) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, pat, &it)) return true;
   lbmc_node el;
   while (c->ast->list_next(c->fe, &it, &el)) {
-    if (priv_f32_pat_conflicts(c, el, x, xlen)) return true;
+    if (priv_f32_pat_conflicts(c, el, x, xlen, depth + 1)) return true;
   }
   return false;
 }
@@ -1514,7 +1542,7 @@ static bool is_val_only_binop(comp_t *c, lbmc_node sym) {
 /* True if expression n neither returns raw x, nor passes raw x to anything
    that can retain a pointer to x, nor mutates/shadows x, nor uses dynamic env. */
 static bool priv_f32_expr_ok(comp_t *c, lbmc_node n, const char *x, size_t xlen, int depth) {
-  if (depth > 256) return false;
+  if (c->rec + (unsigned int)depth >= c->env->max_depth) return false;
   if (kind_of(c, n) == LBMC_NODE_SYMBOL) return !sym_named(c, n, x, xlen);
   if (kind_of(c, n) != LBMC_NODE_LIST) return true;
   lbmc_iter_t it;
@@ -1569,7 +1597,7 @@ static bool priv_f32_expr_ok(comp_t *c, lbmc_node n, const char *x, size_t xlen,
    only mutates x via FMA_LC_LOCAL / MADD_LOCAL updates. */
 static bool priv_f32_stmt_ok(comp_t *c, lbmc_node n, const char *x, size_t xlen,
                              bool *has_upd, int depth) {
-  if (depth > 256) return false;
+  if (c->rec + (unsigned int)depth >= c->env->max_depth) return false;
   if (kind_of(c, n) != LBMC_NODE_LIST) return true;
   lbmc_iter_t it;
   if (!c->ast->list_begin(c->fe, n, &it)) return false;
@@ -1611,7 +1639,7 @@ static bool priv_f32_stmt_ok(comp_t *c, lbmc_node n, const char *x, size_t xlen,
             !lookup(c, "var", 3)) {
           lbmc_node *ve;
           if (i == k - 1 || list_elems(c, e[i], &ve) != 3) return false;
-          if (priv_f32_pat_conflicts(c, ve[1], x, xlen)) return false;
+          if (priv_f32_pat_conflicts(c, ve[1], x, xlen, depth + 1)) return false;
           if (!priv_f32_expr_ok(c, ve[2], x, xlen, depth + 1)) return false;
           continue;
         }
@@ -1634,19 +1662,19 @@ static bool priv_f32_stmt_ok(comp_t *c, lbmc_node n, const char *x, size_t xlen,
         if (kind_of(c, bs[i]) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, bs[i], &bi)) return false;
         lbmc_node *pair;
         if (list_elems(c, bs[i], &pair) != 2) return false;
-        if (priv_f32_pat_conflicts(c, pair[0], x, xlen)) return false;
+        if (priv_f32_pat_conflicts(c, pair[0], x, xlen, depth + 1)) return false;
         if (!priv_f32_expr_ok(c, pair[1], x, xlen, depth + 1)) return false;
       }
       return priv_f32_stmt_ok(c, e[2], x, xlen, has_upd, depth + 1);
     }
     if (name_eq(name, len, "looprange") && !lookup(c, "looprange", 9) && k == 5) {
-      return !priv_f32_pat_conflicts(c, e[1], x, xlen) &&
+      return !priv_f32_pat_conflicts(c, e[1], x, xlen, depth + 1) &&
              priv_f32_expr_ok(c, e[2], x, xlen, depth + 1) &&
              priv_f32_expr_ok(c, e[3], x, xlen, depth + 1) &&
              priv_f32_stmt_ok(c, e[4], x, xlen, has_upd, depth + 1);
     }
     if (name_eq(name, len, "loopfor") && !lookup(c, "loopfor", 7) && k == 6) {
-      return !priv_f32_pat_conflicts(c, e[1], x, xlen) &&
+      return !priv_f32_pat_conflicts(c, e[1], x, xlen, depth + 1) &&
              priv_f32_expr_ok(c, e[2], x, xlen, depth + 1) &&
              priv_f32_expr_ok(c, e[3], x, xlen, depth + 1) &&
              priv_f32_expr_ok(c, e[4], x, xlen, depth + 1) &&
@@ -1657,7 +1685,7 @@ static bool priv_f32_stmt_ok(comp_t *c, lbmc_node n, const char *x, size_t xlen,
              priv_f32_stmt_ok(c, e[2], x, xlen, has_upd, depth + 1);
     }
     if (name_eq(name, len, "loopforeach") && !lookup(c, "loopforeach", 11) && k == 4) {
-      return !priv_f32_pat_conflicts(c, e[1], x, xlen) &&
+      return !priv_f32_pat_conflicts(c, e[1], x, xlen, depth + 1) &&
              priv_f32_expr_ok(c, e[2], x, xlen, depth + 1) &&
              priv_f32_stmt_ok(c, e[3], x, xlen, has_upd, depth + 1);
     }
@@ -1679,7 +1707,7 @@ static bool priv_f32_body_ok(comp_t *c, lbmc_node *rem, unsigned int nrem,
         !lookup(c, "var", 3)) {
       lbmc_node *ve;
       if (list_elems(c, rem[i], &ve) != 3) return false;
-      if (priv_f32_pat_conflicts(c, ve[1], x, xlen)) return false;
+      if (priv_f32_pat_conflicts(c, ve[1], x, xlen, 0)) return false;
       if (!priv_f32_expr_ok(c, ve[2], x, xlen, 0)) return false;
       continue;
     }
@@ -1892,15 +1920,20 @@ static bool try_set_quoted(comp_t *c, lbmc_node *e, unsigned int k, bool tail) {
 
 static bool quotes_name(comp_t *c, lbmc_node n, const char *name, size_t len, bool quoted) {
   if (quoted && sym_named(c, n, name, len)) return true;
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
   lbmc_iter_t it;
-  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) return false;
+  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) {
+    c->rec --;
+    return false;
+  }
   lbmc_node x;
   bool first = true;
   while (c->ast->list_next(c->fe, &it, &x)) {
     if (first && is_sym(c, x, "quote")) quoted = true;
     first = false;
-    if (quotes_name(c, x, name, len, quoted)) return true;
+    if (quotes_name(c, x, name, len, quoted)) { c->rec --; return true; }
   }
+  c->rec --;
   return false;
 }
 
@@ -2801,12 +2834,22 @@ static bool deliver(comp_t *c, const lbmc_sink_t *sink, void *out,
 
 static bool uses_rest_args(comp_t *c, lbmc_node n) {
   if (is_sym(c, n, "rest-args")) return true;
+  if (++c->rec > c->env->max_depth) fail(c, LBMC_DEPTH, n);
   lbmc_iter_t it;
-  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) return false;
-  lbmc_node e;
-  while (c->ast->list_next(c->fe, &it, &e)) {
-    if (uses_rest_args(c, e)) return true;
+  if (kind_of(c, n) != LBMC_NODE_LIST || !c->ast->list_begin(c->fe, n, &it)) {
+    c->rec --;
+    return false;
   }
+  lbmc_node e;
+  bool first = true;
+  while (c->ast->list_next(c->fe, &it, &e)) {
+    if (first) {
+      first = false;
+      if (is_sym(c, e, "quote")) { c->rec --; return false; }
+    }
+    if (uses_rest_args(c, e)) { c->rec --; return true; }
+  }
+  c->rec --;
   return false;
 }
 
