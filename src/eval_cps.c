@@ -3252,7 +3252,7 @@ static void apply_kill(lbm_value *args, lbm_uint nargs, eval_context_t *ctx) {
 
     if (ctx->id == cid) {
       ctx->r = args[1];
-      finish_ctx();
+      ok_ctx();
       return;
     }
     lbm_mutex_lock(&qmutex);
