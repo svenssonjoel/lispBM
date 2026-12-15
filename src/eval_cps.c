@@ -1776,6 +1776,7 @@ static int find_match(lbm_value plist, lbm_value *earr, lbm_uint num, lbm_value 
   // A pattern list is a list of pattern, expression lists.
   // ( (p1 e1) (p2 e2) ... (pn en))
   lbm_value curr_p = plist;
+  lbm_value orig_env = *env;
   int n = 0;
   for (int i = 0; i < (int)num; i ++ ) {
     lbm_value curr_e = earr[i];
@@ -1790,6 +1791,7 @@ static int find_match(lbm_value plist, lbm_value *earr, lbm_uint num, lbm_value 
         lbm_set_error_reason("Incorrect pattern format for recv");
         ERROR_AT_CTX(ENC_SYM_EERROR,curr);
       }
+      *env = orig_env;
       if (match(p0, curr_e, env, 0)) {
         *e = p1;
         return n;
