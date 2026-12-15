@@ -4039,7 +4039,6 @@ static void cont_match(eval_context_t *ctx) {
       if (check_guard) {
         lbm_value *rptr = stack_reserve(ctx,5);
         sptr[0] = lbm_ref_cell(patterns)->cdr;
-        sptr[1] = ctx->curr_env;
         rptr[0] = MATCH;
         rptr[1] = new_env;
         rptr[2] = body;
