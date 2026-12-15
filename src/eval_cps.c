@@ -1195,6 +1195,21 @@ sizeopt static noreturn void error_ctx_base(lbm_value err_val, bool has_at, lbm_
     lbm_printf_callback("eval_cps.c line number: %d\n", line_no);
   }
 #endif
+  if ((ctx_running->flags & EVAL_CPS_CONTEXT_FLAG_TRAP_UNROLL_RETURN) &&
+      (err_val != ENC_SYM_FATAL_ERROR)) {
+    while (ctx_running->K.sp > 0) {
+      lbm_uint v = ctx_running->K.data[--ctx_running->K.sp];
+      if (v == EXCEPTION_HANDLER) { // context continues executing.
+        lbm_value *sptr = get_stack_ptr(ctx_running, 2);
+        lbm_set_car(sptr[0], ENC_SYM_EXIT_ERROR);
+        stack_reserve(ctx_running, 1)[0] = EXCEPTION_HANDLER;
+        ctx_running->app_cont = true;
+        ctx_running->r = err_val;
+        longjmp(error_jmp_buf, 1);
+      }
+    }
+    ctx_running->r = err_val; // the stack is gone, so keep it for gc
+  }
   if (ctx_running->flags & EVAL_CPS_CONTEXT_FLAG_TRAP) {
     if (lbm_heap_num_free() < 3) {
       gc();
@@ -1209,20 +1224,6 @@ sizeopt static noreturn void error_ctx_base(lbm_value err_val, bool has_at, lbm_
       }
     }
     // context dies.
-  } else if ((ctx_running->flags & EVAL_CPS_CONTEXT_FLAG_TRAP_UNROLL_RETURN) &&
-      (err_val != ENC_SYM_FATAL_ERROR)) {
-    while (ctx_running->K.sp > 0) {
-      lbm_uint v = ctx_running->K.data[--ctx_running->K.sp];
-      if (v == EXCEPTION_HANDLER) { // context continues executing.
-        lbm_value *sptr = get_stack_ptr(ctx_running, 2);
-        lbm_set_car(sptr[0], ENC_SYM_EXIT_ERROR);
-        stack_reserve(ctx_running, 1)[0] = EXCEPTION_HANDLER;
-        ctx_running->app_cont = true;
-        ctx_running->r = err_val;
-        longjmp(error_jmp_buf, 1);
-      }
-    }
-    err_val = ENC_SYM_FATAL_ERROR;
   }
   ctx_running->r = err_val;
   finish_ctx();
