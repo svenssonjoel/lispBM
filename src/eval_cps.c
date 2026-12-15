@@ -5300,7 +5300,7 @@ static void cont_move_val_to_flash_dispatch(eval_context_t *ctx) {
 
   lbm_value val = ctx->r;
 
-  if (lbm_is_cons(val)) { // non-constant cons-cell
+  if (lbm_is_cons_rw(val)) { // non-constant cons-cell
     lbm_value *rptr = stack_reserve(ctx, 5);
     rptr[0] = ENC_SYM_NIL; // fst cell of list
     rptr[1] = ENC_SYM_NIL; // last cell of list
@@ -5480,7 +5480,7 @@ static void cont_move_list_to_flash(eval_context_t *ctx) {
     lst = new_lst;
   }
 
-  if (lbm_is_cons(val)) {
+  if (lbm_is_cons_rw(val)) {
     sptr[0] = fst;
     sptr[1] = lst;//rest_cell;
     sptr[2] = lbm_ref_cell(val)->cdr;
