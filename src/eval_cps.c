@@ -2926,7 +2926,7 @@ static void apply_spawn_base(lbm_value *args, lbm_uint nargs, eval_context_t *ct
   lbm_value curr_param = cl0;
   lbm_value clo_env    = cl2;
   lbm_uint i = closure_pos + 1;
-  while (lbm_is_cons(curr_param) && i <= nargs) {
+  while (lbm_is_cons(curr_param) && i < nargs) {
     lbm_value entry = cons_with_gc(lbm_ref_cell(curr_param)->car, args[i], clo_env);
     lbm_value aug_env = cons_with_gc(entry, clo_env,ENC_SYM_NIL);
     clo_env = aug_env;
