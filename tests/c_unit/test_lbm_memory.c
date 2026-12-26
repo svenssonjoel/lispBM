@@ -244,6 +244,36 @@ int test_memory_shrink_invalid() {
   return 1;
 }
 
+// The free memory around the last freed block has to be found from its
+// start, in whatever order the blocks in it are freed.
+int test_memory_allocate_after_many_frees() {
+  static lbm_uint *ptrs[TEST_MEMORY_SIZE];
+
+  for (int order = 0; order < 3; order++) {
+    if (!setup_memory()) return 0;
+    lbm_memory_set_reserve(0);
+
+    for (lbm_uint i = 0; i < TEST_MEMORY_SIZE; i++) {
+      ptrs[i] = lbm_memory_allocate(1);
+      if (!ptrs[i]) return 0;
+    }
+
+    for (lbm_uint i = 0; i < 100; i++) {
+      lbm_uint ix = i;                  // Upwards, as the GC does it
+      if (order == 1) ix = 99 - i;
+      if (order == 2) ix = (i * 37) % 100;
+      if (!lbm_memory_free(ptrs[200 + ix])) return 0;
+    }
+
+    if (lbm_memory_num_free() != 100) return 0;
+    if (lbm_memory_longest_free() != 100) return 0;
+    if (lbm_memory_allocate(100) != ptrs[200]) return 0;
+    if (lbm_memory_num_free() != 0) return 0;
+  }
+
+  return 1;
+}
+
 int test_memory_longest_free() {
   if (!setup_memory()) return 0;
 
@@ -969,6 +999,7 @@ int main(void) {
   total_tests++; if (test_memory_shrink()) tests_passed++;
   total_tests++; if (test_memory_shrink_single_word()) tests_passed++;
   total_tests++; if (test_memory_shrink_invalid()) tests_passed++;
+  total_tests++; if (test_memory_allocate_after_many_frees()) tests_passed++;
   total_tests++; if (test_memory_longest_free()) tests_passed++;
   total_tests++; if (test_memory_longest_free_uninitialized()) tests_passed++;
   total_tests++; if (test_memory_maximum_used()) tests_passed++;

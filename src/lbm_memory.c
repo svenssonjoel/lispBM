@@ -254,6 +254,14 @@ static lbm_uint *lbm_memory_allocate_internal(lbm_uint num_words, bool use_reser
     return NULL;
   }
 
+  // Start where the free memory around the last freed block starts. This is not done when
+  // freeing, as the GC can free thousands of blocks in a row.
+  if (status(alloc_offset) == FREE_OR_USED) {
+    while (alloc_offset > 0 && status(alloc_offset - 1) == FREE_OR_USED) {
+      alloc_offset--;
+    }
+  }
+
   lbm_uint start_ix = 0;
   lbm_uint end_ix = 0;
   lbm_uint free_length = 0;
@@ -352,11 +360,6 @@ int lbm_memory_free(lbm_uint *ptr) {
       break;
     default:
       break;
-    }
-    if (r) {
-      while (alloc_offset > 0 && status(alloc_offset - 1) == FREE_OR_USED) {
-        alloc_offset--;
-      }
     }
     memory_num_free += count_freed;
     lbm_mutex_unlock(&lbm_mem_mutex);
