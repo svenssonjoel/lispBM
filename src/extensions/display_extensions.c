@@ -328,6 +328,7 @@ static int parse_text_attr(lbm_value v, float *mag, int *spacing, int *align, in
     if (!lbm_is_number(val)) return -1;
     float m = lbm_dec_as_float(val);
     if (m < 0.1f) m = 0.1f;
+    if (m > MAX_WIDTH) m = MAX_WIDTH; // One pixel of a letter fills any image
     *mag = m;
     return 1;
   }

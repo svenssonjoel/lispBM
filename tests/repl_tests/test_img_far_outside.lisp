@@ -93,6 +93,29 @@
   (lambda (i) (img-circle-sector i 30 20 far 0 90 1 '(filled)))
   (lambda (i) (img-circle-sector i 30 20 200 0 90 1 '(filled))))
 
+; Text and blits
+(define src (img-buffer 'indexed2 10 8))
+(img-circle src 5 4 3 1)
+
+(test "text with a huge magnification"
+  (lambda (i) (img-text i 30 20 1 0 "Hi" '(magnify 100000)))
+  (lambda (i) (img-text i 30 20 1 0 "Hi" '(magnify 1000))))
+(test "text up with a huge magnification"
+  (lambda (i) (img-text i 30 20 1 0 "Hi" '(magnify 2000000000) 'up))
+  (lambda (i) (img-text i 30 20 1 0 "Hi" '(magnify 1000) 'up)))
+(test "blit with a huge clip"
+  (lambda (i) (img-blit i src 20 10 -1 '(clip -1000000 -1000000 2000000 2000000)))
+  (lambda (i) (img-blit i src 20 10 -1)))
+(test "tiled blit with a huge clip"
+  (lambda (i) (img-blit i src 3 2 -1 '(tile) '(clip 10 5 1000000 1000000)))
+  (lambda (i) (img-blit i src 3 2 -1 '(tile) '(clip 10 5 50 35))))
+(test "scaled blit with a huge clip"
+  (lambda (i) (img-blit i src 3 2 -1 '(scale 2.5) '(clip 0 -2000000000 1000000 2000000030)))
+  (lambda (i) (img-blit i src 3 2 -1 '(scale 2.5) '(clip 0 0 60 30))))
+(test "rotated blit with a huge clip"
+  (lambda (i) (img-blit i src 30 10 -1 '(rotate 5 4 30) '(scale 3) '(clip -1000000 -1000000 2000000 2000000)))
+  (lambda (i) (img-blit i src 30 10 -1 '(rotate 5 4 30) '(scale 3) '(clip 0 0 60 40))))
+
 ; A thousand turns and 90 degrees: 45 degrees is on the arc, 225 degrees is not
 (define arc (draw (lambda (i) (img-arc i 30 20 15 0 360090 1 '(thickness 4)))))
 (if (or (= (img-getpix arc 39 29) 0) (!= (img-getpix arc 21 11) 0)) (setq ok nil))
